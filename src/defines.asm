@@ -80,5 +80,7 @@ CMD_QUIT        = $65
 
 ; Keyboard
 ;---------------------------------------------------------
+KEY_LEFT        = $88       ; CTRL_H
+KEY_RIGHT       = $95       ; CTRL_U
 KEY_ESC         = $9B
 KEY_SPACE       = $A0

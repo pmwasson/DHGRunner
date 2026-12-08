@@ -3,8 +3,10 @@
 ;-----------------------------------------------------------------------------
 ; DHGR Runner: drawing test
 ;
-; Plays the run cycle with page flipping.
-;   Space   in place / moving
+; Plays the moves with page flipping.
+;   Left    previous move
+;   Right   next move
+;   Space   in place / moving (looping moves; one-shot moves always move)
 ;   Esc     quit to ProDOS
 ;-----------------------------------------------------------------------------
 
@@ -23,6 +25,7 @@ GROUND_ROW      = FLOOR_ROW+1   ; the line below them
 START_X         = 280
 LEFT_X          = 40            ; moving: wrap from RIGHT_X to here
 RIGHT_X         = 512           ; (multiple of 16: only the high byte is tested)
+TOP_ROW         = 48            ; climbing: back to the start above this (same)
 
 MACHINE_IIE     = 0
 MACHINE_IIC     = 1
@@ -49,7 +52,8 @@ MACHINE_IIGS    = 2
     sta     drawPage
     jsr     drawBackground
 
-    jsr     setPose
+    ldx     #MOVE_RUN
+    jsr     startMove
     jsr     initMonochrome      ; shows page 1, so page 2 is drawn first
 
     ; 30 fps. The work is close to 1/60 s and sometimes over, so it is split
@@ -163,6 +167,10 @@ message:
     bit     KBDSTRB
     cmp     #KEY_ESC
     beq     quit
+    cmp     #KEY_LEFT
+    beq     previous
+    cmp     #KEY_RIGHT
+    beq     next
     cmp     #KEY_SPACE
     bne     done
     lda     moving
@@ -170,6 +178,56 @@ message:
     sta     moving
 done:
     rts
+
+previous:
+    ldx     moveIndex
+    dex
+    bpl     startMove
+    ldx     #MOVE_COUNT-1
+    bne     startMove           ; always
+next:
+    ldx     moveIndex
+    inx
+    cpx     #MOVE_COUNT
+    bcc     startMove
+    ldx     #0
+    ; fall through
+.endproc
+
+;-----------------------------------------------------------------------------
+; startMove / restartMove
+;
+; Start move X (MOVE_*) / the current move from its first pose, at the
+; starting position: standing on the line, or hanging under it for the rope
+; traverse
+;-----------------------------------------------------------------------------
+.proc   startMove
+    stx     moveIndex
+    ; fall through
+.endproc
+
+.proc   restartMove
+    lda     #<(START_X*16)
+    sta     runnerX
+    lda     #>(START_X*16)
+    sta     runnerX+1
+    lda     #FLOOR_ROW
+    ldx     moveIndex
+    cpx     #MOVE_ROPE
+    bne     :+
+    lda     #GROUND_ROW+1       ; hands on the row below the line
+    sec
+    sbc     ropeFrames+FRAME_Y+JOINT_F_HAND
+:
+    ldx     #0
+    stx     poseIndex
+    stx     runnerY+1
+    .repeat 4                   ; * 16 for 12.4
+    asl
+    rol     runnerY+1
+    .endrepeat
+    sta     runnerY
+    jmp     setPose             ; tail call
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -203,14 +261,19 @@ quitParams:
 ; animate
 ;
 ; Count down the pose's time, then move by its root motion and go to the
-; next pose of the run cycle
+; next pose. At the end a looping move carries on from where it is and a
+; one-shot move restarts
 ;-----------------------------------------------------------------------------
 .proc   animate
     dec     poseTimer
     bne     done
 
+    ldx     moveIndex
+    lda     moveLoops,x
+    bpl     move                ; one-shot: always moves
     bit     moving
     bpl     nextPose
+move:
     ldy     #FRAME_DX
     clc
     lda     (framePtr),y
@@ -232,21 +295,29 @@ quitParams:
 
     lda     runnerX+1           ; past the right side?
     cmp     #>(RIGHT_X*16)
-    bcc     nextPose
+    bcc     :+
     lda     #<(LEFT_X*16)
     sta     runnerX
     lda     #>(LEFT_X*16)
     sta     runnerX+1
+:
+    lda     runnerY+1           ; climbed near the top?
+    cmp     #>(TOP_ROW*16)
+    bcc     restart
 
 nextPose:
-    ldx     poseIndex
-    inx
-    cpx     #RUN_FRAMES
-    bne     :+
-    ldx     #0
-:
-    stx     poseIndex
-    jmp     setPose             ; tail call
+    inc     poseIndex
+    ldx     moveIndex
+    lda     poseIndex
+    cmp     moveFrames,x
+    bne     setPose
+    lda     moveLoops,x
+    bpl     restart
+    lda     #0
+    sta     poseIndex
+    beq     setPose             ; always
+restart:
+    jmp     restartMove         ; tail call
 done:
     rts
 .endproc
@@ -254,7 +325,8 @@ done:
 ;-----------------------------------------------------------------------------
 ; setPose
 ;
-; Point framePtr at runFrames + poseIndex * FRAME_SIZE, start its timer
+; Point framePtr at pose poseIndex of move moveIndex (* FRAME_SIZE), start
+; its timer
 ;-----------------------------------------------------------------------------
 .proc   setPose
     lda     #0
@@ -264,11 +336,12 @@ done:
     asl
     rol     framePtr+1
     .endrepeat
+    ldx     moveIndex
     clc
-    adc     #<runFrames
+    adc     moveLo,x
     sta     framePtr
     lda     framePtr+1
-    adc     #>runFrames
+    adc     moveHi,x
     sta     framePtr+1
 
     ldy     #FRAME_HOLD
@@ -634,6 +707,7 @@ iigs:
 machineType:    .byte   MACHINE_IIE
 runnerX:        .word   START_X*16      ; 12.4
 runnerY:        .word   FLOOR_ROW*16    ; 12.4
+moveIndex:      .byte   0               ; MOVE_*
 poseIndex:      .byte   0
 poseTimer:      .byte   0               ; game frames left
 moving:         .byte   0               ; bit 7

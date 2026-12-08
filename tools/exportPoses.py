@@ -42,6 +42,38 @@ def rnd(v):
     return math.floor(v + 0.5)
 
 
+def add_travel(anim):
+    """Work out trav and stride for a cycle on foot, like computeTravel in
+    preview.html: the planted foot stays put, other steps are the average.
+    (poses.json has them for the run but not the walk.)"""
+    frames = anim["frames"]
+    joints = [solve(f) for f in frames]
+
+    def planted(k):
+        if frames[k].get("air", 0) > 0:
+            return None
+        return "n_foot" if joints[k]["n_foot"][1] >= joints[k]["f_foot"][1] else "f_foot"
+
+    steps = []
+    for k in range(len(frames)):
+        m = (k + 1) % len(frames)
+        foot = planted(k)
+        steps.append(joints[k][foot][0] - joints[m][foot][0]
+                     if foot and foot == planted(m) else None)
+    known = [d for d in steps if d is not None]
+    average = sum(known) / len(known)
+    t = 0
+    for f, d in zip(frames, steps):
+        f["trav"] = t
+        t += average if d is None else d
+    anim["stride"] = t
+
+
+for _anim in DATA["animations"].values():
+    if _anim.get("travel") == "feet" and "stride" not in _anim:
+        add_travel(_anim)
+
+
 def bake(anim, frame):
     """World root and joint positions (square units), and rounded offsets."""
     joints = solve(frame)
@@ -63,26 +95,35 @@ def bake(anim, frame):
     return (root_x + tx, root_y + ty), world, offsets
 
 
-def motion(anim, baked, i):
-    """Root motion from frame i to the next, in 1/16 pixels."""
-    root, world, offs = baked[i]
-    last = i == len(baked) - 1
-    if last and "stride" not in anim:
-        return 0, 0             # one-shot move: nothing to step to
-    next_root, next_world, next_offs = baked[(i + 1) % len(baked)]
-    sx = sy = 0
-    if last:
-        if anim["travel"] == "up":
-            sy = anim["stride"]
+def motion(anim, baked):
+    """Root motion from each frame to the next, in 1/16 pixels."""
+    stride = anim.get("stride")
+    sx, sy = (0, stride or 0) if anim.get("travel") == "up" else (stride or 0, 0)
+
+    def exact(root):
+        return rnd(root[0] * XS * 16), rnd(root[1] * 16)
+
+    steps = []
+    pos = exact(baked[0][0])
+    for i, (_, world, offs) in enumerate(baked):
+        if i < len(baked) - 1:
+            root, next_world, next_offs = baked[i + 1]
+        elif stride is None:
+            steps.append((0, 0))    # one-shot move: nothing to step to
+            break
+        else:                       # loop: the first frame again, a stride on
+            (x, y), next_world, next_offs = baked[0]
+            root = x + sx, y + sy
+            next_world = {k: (a + sx, b + sy) for k, (a, b) in next_world.items()}
+        for c in CONTACTS:
+            if all(abs(next_world[c][a] - world[c][a]) < 1e-6 for a in (0, 1)):
+                new = tuple(pos[a] + (offs[c][a] - next_offs[c][a]) * 16 for a in (0, 1))
+                break
         else:
-            sx = anim["stride"]
-    for c in CONTACTS:
-        if (abs(next_world[c][0] + sx - world[c][0]) < 1e-6 and
-                abs(next_world[c][1] + sy - world[c][1]) < 1e-6):
-            return ((offs[c][0] - next_offs[c][0]) * 16,
-                    (offs[c][1] - next_offs[c][1]) * 16)
-    return (rnd((next_root[0] + sx - root[0]) * XS * 16),
-            rnd((next_root[1] + sy - root[1]) * 16))
+            new = exact(root)       # back on track, so rounding can't add up
+        steps.append((new[0] - pos[0], new[1] - pos[1]))
+        pos = new
+    return steps
 
 
 def bounds(offs):
@@ -104,7 +145,7 @@ def record(name, anim, baked, i):
     where = f"{name} frame {i}"
     out = [signed_byte(offs[j][0], where) for j in JOINTS]
     out += [signed_byte(offs[j][1], where) for j in JOINTS]
-    for v in motion(anim, baked, i):
+    for v in motion(anim, baked)[i]:
         out += [v & 0xFF, (v >> 8) & 0xFF]
     out.append(frame.get("hold", 1))
     out += [signed_byte(v, where) for v in bounds(offs)]
@@ -136,6 +177,19 @@ def main():
             print(f"    ; {i}: {f['name']}")
             for part in (r[:n], r[n:2 * n], r[2 * n:]):
                 print("    .byte   " + ",".join(f"${b:02X}" for b in part))
+
+    # One entry per move. moveLoops: $80 = travelling loop, 0 = one-shot
+    moves = DATA["animations"]
+    print(f"\nMOVE_COUNT = {len(moves)}")
+    for i, name in enumerate(moves):
+        print(f"MOVE_{name.upper():8s}= {i}")
+    for label, value in (("moveLo", lambda n, a: f"<{n}Frames"),
+                         ("moveHi", lambda n, a: f">{n}Frames"),
+                         ("moveFrames", lambda n, a: f"{n.upper()}_FRAMES"),
+                         ("moveLoops", lambda n, a: "$80" if "stride" in a else "0")):
+        print(f"{label}:")
+        for name, anim in moves.items():
+            print(f"    .byte   {value(name, anim)}")
 
 
 if __name__ == "__main__":

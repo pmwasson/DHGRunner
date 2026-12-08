@@ -18,7 +18,8 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   same maths as `skeleton.py`. Pose data also lives inline in this file; if poses change, update both
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: a 32-byte record per frame, all moves.
-- `src/game.asm` is the main program (currently the drawing test: Space = in place / moving, Esc = quit).
+- `src/game.asm` is the main program (currently the drawing test: left/right arrows = previous/next move,
+  Space = in place / moving for looping moves, Esc = quit).
 - `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
 - `disk/` has the blank ProDOS template (volume `/DHGRUNNER`) and the built `dhgrunner.dsk`. `build/` is not in git.
 
