@@ -15,8 +15,6 @@
 ; Variables are in zero page (shared). There is no clipping.
 ;-----------------------------------------------------------------------------
 
-.macpack longbranch
-
 ;-----------------------------------------------------------------------------
 ; NextRow: move screenPtr down a row. Changes A, keeps X and Y
 ;
@@ -143,8 +141,9 @@ done:
 ;-----------------------------------------------------------------------------
 ; drawRunner
 ;
-; Draw the figure set up by prepareFrame: the near bones, the far bones
-; (dithered in side view), then the head. Call from main, returns in main
+; Draw the figure set up by prepareFrame: torso, near bones, far bones, then
+; the head. In side view one side's limbs are dithered: the far ones, or the
+; near ones when the step swaps the sides. Call from main, returns in main
 ;-----------------------------------------------------------------------------
 .proc   drawRunner
     lda     #0
@@ -154,9 +153,14 @@ boneLoop:
     stx     boneIdx
     jsr     drawBone            ; may come back in either bank
     ldx     boneIdx
+    cpx     #LIMB_BONES
+    bne     :+
+    lda     ditherNear          ; near bones next
+    sta     lineDither
+:
     cpx     #FAR_BONES
     bne     :+
-    lda     frameFlags          ; far bones next: FLAG_DITHER is bit 7
+    lda     ditherFar           ; far bones next
     sta     lineDither
 :
     dex
@@ -483,8 +487,10 @@ initDither:
 ;-----------------------------------------------------------------------------
 
 ; Bones as joint pairs, the joint that is usually higher first (saves a
-; swap). The far limbs are first (X < FAR_BONES)
+; swap). The far limbs are first (X < FAR_BONES), then the near limbs
+; (X < LIMB_BONES), then the torso and neck
 FAR_BONES       = 4
+LIMB_BONES      = 8
 BONE_COUNT      = 10
 
 .align 64

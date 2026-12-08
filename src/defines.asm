@@ -14,9 +14,10 @@
 ; There is no BASIC, so the Applesoft locations ($50 up) are free.
 
 ; Pointers
-framePtr        :=  $06     ; animation frame record (word)
+posePtr         :=  $06     ; pose being shown (word)
 screenPtr       :=  $08     ; screen row being drawn (word)
 srcPtr          :=  $19     ; copy to aux (word)
+stepPtr         :=  $1b     ; step of the move being played (word)
 
 ; Line drawing
 lineErr         :=  $60
@@ -27,7 +28,7 @@ lineLeft        :=  $64     ; bit 7 set: the line goes left
 lineMask        :=  $65     ; pixels allowed on this row (dither)
 lineDither      :=  $66     ; bit 7 set: dither this line
 boneIdx         :=  $67
-frameFlags      :=  $68     ; FLAG_* of the frame being drawn
+ditherFar       :=  $68     ; bit 7 set: dither the far bones
 
 ; Erase box
 boxPtr          :=  $69     ; top left byte (word)
@@ -45,6 +46,7 @@ headPtr         :=  $73     ; (word)
 tempZP          :=  $75
 temp2ZP         :=  $76
 lineTop         :=  $77     ; joint the line starts from
+ditherNear      :=  $78     ; bit 7 set: dither the near bones (sides swapped)
 
 ; Joints (JOINT_COUNT bytes each, 11)
 jointX          :=  $80     ; signed offset from the root
@@ -82,6 +84,7 @@ CMD_QUIT        = $65
 ; Keyboard
 ;---------------------------------------------------------
 KEY_LEFT        = $88       ; CTRL_H
+KEY_DOWN        = $8A       ; CTRL_J
 KEY_RIGHT       = $95       ; CTRL_U
 KEY_ESC         = $9B
 KEY_SPACE       = $A0

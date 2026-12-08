@@ -10,16 +10,16 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 ## Files
 
 - `tools/poses.json` is the source of truth for animation: bone lengths and every frame's joint angles
-  and placement for all 15 moves (97 frames).
+  and placement for all 18 moves (102 frames).
 - `tools/skeleton.py` is reference forward kinematics in Python. It reads `poses.json` and gives joint
   positions, matching the preview exactly (checked to 1e-14 on every frame). Start the exporter from it.
 - `tools/preview.html` is the interactive preview (open in a browser): plays every move in DHR mono at
   true pixel aspect, with onion skin, frame stepping and a Moving/In place switch. Its `solve()` is the
   same maths as `skeleton.py`. Pose data also lives inline in this file; if poses change, update both
   or regenerate `poses.json` from it.
-- `tools/exportPoses.py` writes `build/poseData.asm`: a 32-byte record per frame, all moves.
+- `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `src/game.asm` is the main program (currently the drawing test: left/right arrows = previous/next move,
-  Space = in place / moving for looping moves, Esc = quit).
+  Space = in place / moving for looping moves, down arrow on the rope traverse = let go and fall, Esc = quit).
 - `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
 - `disk/` has the blank ProDOS template (volume `/DHGRUNNER`) and the built `dhgrunner.dsk`. `build/` is not in git.
 
@@ -76,7 +76,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 - `dx`: sideways offset for one-shot moves that cross an obstacle.
 - `hold`: how many ticks to show the frame (2 or 3 on crouches, hangs, apexes).
 
-## Moves (15 animations, 97 frames)
+## Moves (18 animations, 102 frames, 69 different poses)
 
 | Key | Move | Frames | Notes |
 |---|---|---|---|
@@ -95,8 +95,15 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 | turn | Turnaround | 7 | Run right, brake, skid, front-on pivot, push off and run left |
 | idle | Idle 1 | 7 | Facing camera, still, taps left foot 3 times |
 | idle2 | Idle 2 | 5 | Facing camera, checks watch (forearm across chest, head tipped) |
+| letgo | Let go | 1 | Off a rope or ledge: hands open, arms still up (drawn 1.15x long, easing back from the rope's 1.3x) |
+| fall | Fall | 2 | Arms waving, loops until his feet reach a floor. Used by every fall |
+| land | Land | 2 | Short drop: standing jump's Land, then Stand |
 
 All frames were checked: no limb goes into a wall or box, below the ground (outside a pit), or off screen.
+Some poses are deliberately identical so moves share them and chain without a jump: the run's Contact is the Approach
+of the vault, slide, wall run and mantle. Keep them the same if either changes. Small differences between neighbouring
+frames of a move (foot tap, watch glance, reach/grab/hang) are the animation: don't merge those.
+
 The user is fine with the slightly stiff, retro feel of the motion and may revisit it later.
 
 ## Data format (agreed)
@@ -113,7 +120,11 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
   - **flags**: which limbs are dithered, and whether this frame is an **exit frame** (can be interrupted)
 - Player position: **12.4 fixed point, 2 bytes per axis** (0-4095 whole pixels covers 560 wide with room to
   spare). Getting the pixel x means shifting right 4 across two bytes, once a frame.
-- Actual total: 32 bytes a frame, about 3.1K for all 97.
+- As built, the data is split so poses can be shared. **Pose** (27 bytes, stored once): joints, bounding box, dither flag.
+  **Step** (6 bytes, a list per move): pose number, dx, dy, duration, and the exit flag (bit 7 of the duration).
+  Bit 7 of the pose number swaps the near and far limbs, which only changes which side is dithered, so the second
+  half of the run and walk is free. The exporter finds exact matches itself; make poses match in the pose data.
+- Total: 69 poses and 102 steps, about 2.5K. At most 85 poses (`findPose` multiplies by 27 with a byte for pose * 3).
 - As built, the exporter writes finished endpoints; baking from angles at level start is not done yet.
 - The root (anchor) is x at the hip, y on the floor. When a hand or foot stays put between two frames, dx/dy
   comes from its rounded offsets, so it doesn't slide even a pixel.
@@ -159,6 +170,19 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - Design moves to share start and end poses (wall run ends on the climb's Grab; the turnaround's front-on frame links to idle).
 - For anything else, blend two frames at runtime by averaging endpoints (an add and a shift per point).
 
+## Falling (decided)
+
+- **No dying and no fall damage.** A long drop costs time instead: he holds the roll's Impact crouch longer.
+  Holding down to roll avoids that and comes up running.
+- Gravity moves him, not the animation: the fall frames have no motion of their own. `fall` in `game.asm` adds
+  `GRAVITY` to the speed each game frame, up to `MAX_FALL`.
+- Every fall uses the same `fall` loop; only the way in differs. Rope or ledge: `letgo`. Running off an edge: the running
+  jump's Leg cycle, keeping his speed. Jumps: the jump's Fall or the running jump's Reach. Sliding off: Apex tuck.
+- Landings: `land` for a short drop, the running jump's Land when moving forward, the roll with down held.
+- **The careful walk stops at edges** instead of falling. Down at the edge could lower him into the ledge hang
+  (the climb backwards), and down again lets go. An edge wobble is a possible extra.
+- Built so far: the rope drop in the test program. The rest needs floors and edges, so it goes in the test room.
+
 ## Game structure (still weighing both)
 
 1. **Flip-screen vertical climber**: a fixed screen of obstacles, start at the bottom and climb to the top;
@@ -175,5 +199,6 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 ## Next steps
 
 1. Facing left (subtract x offsets) and clipping or keeping him off the screen edges.
-2. Test room: joystick reading, obstacles, move state machine with exit frames (`FLAG_EXIT` exists but no frame sets it).
+2. Test room: joystick reading, obstacles, move state machine with exit frames (`STEP_EXIT` exists but no step sets it),
+   falls from edges, and HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s.
 3. Bake endpoints from angles and bone lengths at level start.

@@ -1,14 +1,20 @@
 """Write the runner's animation frames as ca65 byte tables.
 
-Uses the reference kinematics in skeleton.py. Each frame is one 32 byte
-record (offsets are the FRAME_* constants written to the output):
+Uses the reference kinematics in skeleton.py. Offsets are the POSE_* and
+STEP_* constants written to the output.
+
+Poses (27 bytes) are stored once, however many moves use them:
 
     0  joint x offsets, signed DHR pixels from the root   (JOINT_COUNT bytes)
    11  joint y offsets, signed rows from the root         (JOINT_COUNT bytes)
-   22  dx, dy to the next frame, signed 12.4              (2 bytes each)
-   26  duration in ticks
-   27  bounding box: left, right, top, bottom offsets     (inclusive)
-   31  flags (FLAG_*)
+   22  bounding box: left, right, top, bottom offsets     (inclusive)
+   26  flags (FLAG_*)
+
+Each move is a list of steps (6 bytes):
+
+    0  pose number, + STEP_SWAP to swap the near and far limbs
+    1  dx, dy to the next step, signed 12.4               (2 bytes each)
+    5  duration in ticks, + STEP_EXIT if it can be interrupted (none yet)
 
 The root is the point the game moves around: x at the hip; y on the floor
 the pose stands on (pinned poses: where the feet would be standing straight).
@@ -34,8 +40,10 @@ HEAD_HALF_WIDTH = 3     # head is 7 pixels wide...
 HEAD_ABOVE = 1          # ...and 4 rows: 1 above the head joint, 2 below
 HEAD_BELOW = 2
 MAX_WIDTH = 71          # always fits in eraseBox's 6 bytes (14 pixels each)
-FLAG_DITHER = 0x80      # far limbs dithered (side view)
-FLAG_EXIT = 0x40        # can be interrupted (not set on any frame yet)
+FLAG_DITHER = 0x80      # pose: far limbs dithered (side view)
+STEP_SWAP = 0x80        # step: pose with near and far limbs swapped
+STEP_EXIT = 0x80        # step: can be interrupted (not set on any step yet)
+MAX_POSES = 85          # setPose works out pose * 3 in a byte
 
 
 def rnd(v):
@@ -142,18 +150,44 @@ def signed_byte(v, what):
     return v & 0xFF
 
 
-def record(name, anim, baked, i):
-    frame = anim["frames"][i]
-    offs = baked[i][2]
-    where = f"{name} frame {i}"
+def pose_record(where, frame, offs):
     out = [signed_byte(offs[j][0], where) for j in JOINTS]
     out += [signed_byte(offs[j][1], where) for j in JOINTS]
-    for v in motion(anim, baked)[i]:
-        out += [v & 0xFF, (v >> 8) & 0xFF]
-    out.append(frame.get("hold", 1))
     out += [signed_byte(v, where) for v in bounds(offs)]
     out.append(0 if frame.get("front") else FLAG_DITHER)
-    return out
+    return tuple(out)
+
+
+def swap_sides(offs):
+    other = {"n_": "f_", "f_": "n_"}
+    return {j: offs[other.get(j[:2], j[:2]) + j[2:]] for j in JOINTS}
+
+
+def build():
+    """All the moves as (poses, steps): poses maps record -> list of uses,
+    steps maps move -> list of 6 byte records."""
+    poses, numbers, steps = {}, {}, {}
+    for name, anim in DATA["animations"].items():
+        baked = [bake(anim, f) for f in anim["frames"]]
+        steps[name] = []
+        for i, (frame, move) in enumerate(zip(anim["frames"], motion(anim, baked))):
+            where = f"{name} {i}"
+            record = pose_record(where, frame, baked[i][2])
+            swapped = pose_record(where, frame, swap_sides(baked[i][2]))
+            flag = 0
+            if record not in numbers and swapped in numbers:
+                record, flag = swapped, STEP_SWAP
+            number = numbers.setdefault(record, len(numbers))
+            poses.setdefault(record, []).append(where + (" swapped" if flag else ""))
+            hold = frame.get("hold", 1)
+            assert 0 < hold < STEP_EXIT
+            out = [number | flag]
+            for v in move:
+                out += [v & 0xFF, (v >> 8) & 0xFF]
+            steps[name].append(out + [hold])
+    if len(poses) > MAX_POSES:
+        raise ValueError(f"{len(poses)} poses, setPose can only handle {MAX_POSES}")
+    return poses, steps
 
 
 def main():
@@ -163,32 +197,40 @@ def main():
     for i, j in enumerate(JOINTS):
         print(f"JOINT_{j.upper():10s}= {i}")
     print()
-    layout = [("X", 0), ("Y", n), ("DX", 2 * n), ("DY", 2 * n + 2), ("HOLD", 2 * n + 4),
-              ("LEFT", 2 * n + 5), ("RIGHT", 2 * n + 6), ("TOP", 2 * n + 7),
-              ("BOTTOM", 2 * n + 8), ("FLAGS", 2 * n + 9), ("SIZE", 2 * n + 10)]
-    for field, offset in layout:
-        print(f"FRAME_{field:10s}= {offset}")
-    print(f"\nFLAG_DITHER     = ${FLAG_DITHER:02X}")
-    print(f"FLAG_EXIT       = ${FLAG_EXIT:02X}")
-    for name, anim in DATA["animations"].items():
-        baked = [bake(anim, f) for f in anim["frames"]]
-        print(f"\n{name.upper()}_FRAMES = {len(baked)}")
-        print(f"{name}Frames:")
-        for i, f in enumerate(anim["frames"]):
-            r = record(name, anim, baked, i)
-            assert len(r) == 2 * n + 10
-            print(f"    ; {i}: {f['name']}")
-            for part in (r[:n], r[n:2 * n], r[2 * n:]):
-                print("    .byte   " + ",".join(f"${b:02X}" for b in part))
+    for field, offset in (("X", 0), ("Y", n), ("LEFT", 2 * n), ("RIGHT", 2 * n + 1),
+                          ("TOP", 2 * n + 2), ("BOTTOM", 2 * n + 3),
+                          ("FLAGS", 2 * n + 4), ("SIZE", 2 * n + 5)):
+        print(f"POSE_{field:11s}= {offset}")
+    print(f"\nFLAG_DITHER     = ${FLAG_DITHER:02X}\n")
+    for field, offset in (("POSE", 0), ("DX", 1), ("DY", 3), ("HOLD", 5), ("SIZE", 6)):
+        print(f"STEP_{field:11s}= {offset}")
+    print(f"\nSTEP_SWAP       = ${STEP_SWAP:02X}     ; in STEP_POSE")
+    print(f"STEP_EXIT       = ${STEP_EXIT:02X}     ; in STEP_HOLD")
+
+    def data(values):
+        print("    .byte   " + ",".join(f"${b:02X}" for b in values))
+
+    poses, steps = build()
+    print(f"\nPOSE_COUNT      = {len(poses)}")
+    print("poses:")
+    for i, (record, uses) in enumerate(poses.items()):
+        print(f"    ; {i}: " + ", ".join(uses))
+        for part in (record[:n], record[n:2 * n], record[2 * n:]):
+            data(part)
+    for name, records in steps.items():
+        print(f"\n{name}Steps:")
+        for frame, record in zip(DATA["animations"][name]["frames"], records):
+            data(record)
+            print(f"    ; {frame['name']}")
 
     # One entry per move. moveLoops: $80 = travelling loop, 0 = one-shot
     moves = DATA["animations"]
     print(f"\nMOVE_COUNT = {len(moves)}")
     for i, name in enumerate(moves):
         print(f"MOVE_{name.upper():8s}= {i}")
-    for label, value in (("moveLo", lambda n, a: f"<{n}Frames"),
-                         ("moveHi", lambda n, a: f">{n}Frames"),
-                         ("moveFrames", lambda n, a: f"{n.upper()}_FRAMES"),
+    for label, value in (("moveLo", lambda n, a: f"<{n}Steps"),
+                         ("moveHi", lambda n, a: f">{n}Steps"),
+                         ("moveSteps", lambda n, a: len(a["frames"])),
                          ("moveLoops", lambda n, a: "$80" if "stride" in a else "0")):
         print(f"{label}:")
         for name, anim in moves.items():

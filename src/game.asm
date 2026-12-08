@@ -7,10 +7,12 @@
 ;   Left    previous move
 ;   Right   next move
 ;   Space   in place / moving (looping moves; one-shot moves always move)
+;   Down    rope traverse: let go, fall to the lower line, then start again
 ;   Esc     quit to ProDOS
 ;-----------------------------------------------------------------------------
 
 .include "defines.asm"
+.macpack longbranch
 
 ; Memory map
 ;   0800-1FFF   Free in both banks
@@ -22,10 +24,20 @@
 POSE_TICKS      = 4             ; game frames (1/30 s) per animation tick
 FLOOR_ROW       = 120           ; where the feet rest
 GROUND_ROW      = FLOOR_ROW+1   ; the line below them
+LOWER_FLOOR     = 179           ; where he lands after letting go of the rope
+LOWER_ROW       = LOWER_FLOOR+1 ; the line below that
 START_X         = 280
 LEFT_X          = 40            ; moving: wrap from RIGHT_X to here
 RIGHT_X         = 512           ; (multiple of 16: only the high byte is tested)
 TOP_ROW         = 48            ; climbing: back to the start above this (same)
+
+GRAVITY         = 4             ; added to fallSpeed each game frame (1/16 rows)
+MAX_FALL        = 8*16          ; fastest fall, 8 rows a game frame
+
+; dropState: letting go of the rope
+DROP_NONE       = 0
+DROP_LANDED     = 1
+DROP_FALLING    = $80
 
 MACHINE_IIE     = 0
 MACHINE_IIC     = 1
@@ -166,11 +178,13 @@ message:
     bpl     done
     bit     KBDSTRB
     cmp     #KEY_ESC
-    beq     quit
+    jeq     quit
     cmp     #KEY_LEFT
     beq     previous
     cmp     #KEY_RIGHT
     beq     next
+    cmp     #KEY_DOWN
+    beq     letGo
     cmp     #KEY_SPACE
     bne     done
     lda     moving
@@ -178,6 +192,17 @@ message:
     sta     moving
 done:
     rts
+
+letGo:
+    ldx     moveIndex
+    cpx     #MOVE_ROPE
+    bne     done
+    lda     #0
+    sta     fallSpeed
+    lda     #DROP_FALLING
+    sta     dropState
+    ldx     #MOVE_LETGO
+    jmp     changeMove          ; tail call
 
 previous:
     ldx     moveIndex
@@ -207,6 +232,8 @@ next:
 .endproc
 
 .proc   restartMove
+    lda     #DROP_NONE
+    sta     dropState
     lda     #<(START_X*16)
     sta     runnerX
     lda     #>(START_X*16)
@@ -215,18 +242,34 @@ next:
     ldx     moveIndex
     cpx     #MOVE_ROPE
     bne     :+
-    lda     #GROUND_ROW+1       ; hands on the row below the line
+    ; Hands on the row below the line (both are on the rope in the first step)
+    lda     ropeSteps+STEP_POSE
+    jsr     findPose
+    ldy     #POSE_Y+JOINT_F_HAND
+    lda     #GROUND_ROW+1
     sec
-    sbc     ropeFrames+FRAME_Y+JOINT_F_HAND
+    sbc     (posePtr),y
 :
     ldx     #0
-    stx     poseIndex
     stx     runnerY+1
     .repeat 4                   ; * 16 for 12.4
     asl
     rol     runnerY+1
     .endrepeat
     sta     runnerY
+    ldx     moveIndex
+    ; fall through
+.endproc
+
+;-----------------------------------------------------------------------------
+; changeMove
+;
+; Start move X (MOVE_*) from its first step, staying where he is
+;-----------------------------------------------------------------------------
+.proc   changeMove
+    stx     moveIndex
+    lda     #0
+    sta     stepIndex
     jmp     setPose             ; tail call
 .endproc
 
@@ -260,36 +303,42 @@ quitParams:
 ;-----------------------------------------------------------------------------
 ; animate
 ;
-; Count down the pose's time, then move by its root motion and go to the
-; next pose. At the end a looping move carries on from where it is and a
-; one-shot move restarts
+; Count down the step's time, then move by its root motion and go to the
+; next step. At the end a looping move carries on from where it is and a
+; one-shot move restarts. Letting go of the rope goes let go -> fall (until
+; he reaches the floor) -> land -> back on the rope
 ;-----------------------------------------------------------------------------
 .proc   animate
+    bit     dropState
+    bpl     :+
+    jsr     fall
+:
     dec     poseTimer
-    bne     done
-
+    beq     :+
+    rts
+:
     ldx     moveIndex
     lda     moveLoops,x
     bpl     move                ; one-shot: always moves
     bit     moving
-    bpl     nextPose
+    bpl     nextStep
 move:
-    ldy     #FRAME_DX
+    ldy     #STEP_DX
     clc
-    lda     (framePtr),y
+    lda     (stepPtr),y
     adc     runnerX
     sta     runnerX
     iny
-    lda     (framePtr),y
+    lda     (stepPtr),y
     adc     runnerX+1
     sta     runnerX+1
-    iny                         ; FRAME_DY
+    iny                         ; STEP_DY
     clc
-    lda     (framePtr),y
+    lda     (stepPtr),y
     adc     runnerY
     sta     runnerY
     iny
-    lda     (framePtr),y
+    lda     (stepPtr),y
     adc     runnerY+1
     sta     runnerY+1
 
@@ -305,47 +354,53 @@ move:
     cmp     #>(TOP_ROW*16)
     bcc     restart
 
-nextPose:
-    inc     poseIndex
+nextStep:
+    inc     stepIndex
     ldx     moveIndex
-    lda     poseIndex
-    cmp     moveFrames,x
+    lda     stepIndex
+    cmp     moveSteps,x
     bne     setPose
+
+    ; End of the move
+    lda     dropState
+    bmi     falling
+    bne     landed
     lda     moveLoops,x
     bpl     restart
-    lda     #0
-    sta     poseIndex
-    beq     setPose             ; always
+    jmp     changeMove          ; loop
+falling:
+    ldx     #MOVE_FALL          ; after letting go, and again until he lands
+    jmp     changeMove
+landed:
+    ldx     #MOVE_ROPE
+    jmp     startMove
 restart:
-    jmp     restartMove         ; tail call
-done:
-    rts
+    jmp     restartMove
 .endproc
 
 ;-----------------------------------------------------------------------------
 ; setPose
 ;
-; Point framePtr at pose poseIndex of move moveIndex (* FRAME_SIZE), start
-; its timer
+; Point stepPtr at step stepIndex of move moveIndex and posePtr at its pose,
+; start its timer
 ;-----------------------------------------------------------------------------
-.proc   setPose
-    lda     #0
-    sta     framePtr+1
-    lda     poseIndex
-    .repeat 5                   ; * 32
-    asl
-    rol     framePtr+1
-    .endrepeat
-    ldx     moveIndex
-    clc
-    adc     moveLo,x
-    sta     framePtr
-    lda     framePtr+1
-    adc     moveHi,x
-    sta     framePtr+1
+.assert STEP_SIZE = 6, error, "setPose multiplies by 6"
 
-    ldy     #FRAME_HOLD
-    lda     (framePtr),y
+.proc   setPose
+    lda     stepIndex
+    asl
+    adc     stepIndex           ; * 3 (carry clear)
+    asl                         ; * 6
+    ldx     moveIndex
+    adc     moveLo,x            ; (carry clear)
+    sta     stepPtr
+    lda     moveHi,x
+    adc     #0
+    sta     stepPtr+1
+
+    ldy     #STEP_HOLD
+    lda     (stepPtr),y
+    and     #<~STEP_EXIT
     tax
     lda     #0
     clc
@@ -354,21 +409,104 @@ done:
     dex
     bne     :-
     sta     poseTimer
+
+    ldy     #STEP_POSE
+    lda     (stepPtr),y
+    ; fall through
+.endproc
+
+;-----------------------------------------------------------------------------
+; findPose
+;
+; A = pose number (STEP_SWAP is ignored). Point posePtr at it
+;-----------------------------------------------------------------------------
+.assert POSE_SIZE = 27, error, "findPose multiplies by 27"
+.assert POSE_COUNT <= 85, error, "pose * 3 doesn't fit in a byte"
+
+.proc   findPose
+    and     #<~STEP_SWAP
+    sta     tempZP
+    asl
+    adc     tempZP              ; * 3 (carry clear)
+    sta     tempZP
+    ldx     #0
+    stx     posePtr+1
+    .repeat 3                   ; * 24
+    asl
+    rol     posePtr+1
+    .endrepeat
+    adc     tempZP              ; * 27 (carry clear)
+    bcc     :+
+    inc     posePtr+1
+    clc
+:
+    adc     #<poses
+    sta     posePtr
+    lda     posePtr+1
+    adc     #>poses
+    sta     posePtr+1
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; fall
+;
+; One game frame of falling: speed up, move down, and land on LOWER_FLOOR
+;-----------------------------------------------------------------------------
+.proc   fall
+    lda     fallSpeed
+    cmp     #MAX_FALL
+    bcs     :+
+    adc     #GRAVITY            ; (carry clear)
+    sta     fallSpeed
+:
+    clc
+    adc     runnerY
+    sta     runnerY
+    bcc     :+
+    inc     runnerY+1
+:
+    lda     runnerY             ; reached the floor?
+    cmp     #<(LOWER_FLOOR*16)
+    lda     runnerY+1
+    sbc     #>(LOWER_FLOOR*16)
+    bcc     done
+    lda     #<(LOWER_FLOOR*16)
+    sta     runnerY
+    lda     #>(LOWER_FLOOR*16)
+    sta     runnerY+1
+    lda     #DROP_LANDED
+    sta     dropState
+    ldx     #MOVE_LAND
+    jmp     changeMove          ; tail call
+done:
     rts
 .endproc
 
 ;-----------------------------------------------------------------------------
 ; prepareFrame
 ;
-; Work out where everything in the frame at framePtr goes on page drawPage,
+; Work out where everything in the pose at posePtr goes on page drawPage,
 ; with the root at runnerX, runnerY: joints and head in zero page for
 ; drawRunner, and the box to erase next time this page is drawn
 ;-----------------------------------------------------------------------------
 .proc   prepareFrame
 
-    ldy     #FRAME_FLAGS
-    lda     (framePtr),y
-    sta     frameFlags
+    ; Dither the far limbs, or the near ones if this step swaps the sides
+    ldx     #0
+    stx     ditherNear
+    stx     ditherFar
+    ldy     #POSE_FLAGS
+    lda     (posePtr),y
+    tax                         ; FLAG_DITHER is bit 7
+    ldy     #STEP_POSE
+    lda     (stepPtr),y
+    bmi     :+                  ; STEP_SWAP
+    stx     ditherFar
+    bpl     :++                 ; always
+:
+    stx     ditherNear
+:
 
     ; Whole pixels from 12.4
     lda     runnerY+1
@@ -423,7 +561,7 @@ divide:
 jointLoop:
     txa
     tay
-    lda     (framePtr),y        ; FRAME_X
+    lda     (posePtr),y         ; POSE_X
     sta     jointX,x
     jsr     columnOf
     sta     jointCol,x
@@ -432,9 +570,9 @@ jointLoop:
 
     txa
     clc
-    adc     #FRAME_Y
+    adc     #POSE_Y
     tay
-    lda     (framePtr),y
+    lda     (posePtr),y
     clc
     adc     anchorRow
     sta     jointRow,x
@@ -471,22 +609,22 @@ jointLoop:
     beq     :+
     inx
 :
-    ldy     #FRAME_TOP
-    lda     (framePtr),y
+    ldy     #POSE_TOP
+    lda     (posePtr),y
     sta     tempZP
-    iny                         ; FRAME_BOTTOM
-    lda     (framePtr),y
+    iny                         ; POSE_BOTTOM
+    lda     (posePtr),y
     sec
     sbc     tempZP
     sta     pageRows,x
     inc     pageRows,x
 
-    ldy     #FRAME_LEFT
-    lda     (framePtr),y
+    ldy     #POSE_LEFT
+    lda     (posePtr),y
     jsr     columnOf
     sta     temp2ZP
-    ldy     #FRAME_RIGHT
-    lda     (framePtr),y
+    ldy     #POSE_RIGHT
+    lda     (posePtr),y
     jsr     columnOf
     sec
     sbc     temp2ZP
@@ -545,7 +683,7 @@ columnOf:
 ;-----------------------------------------------------------------------------
 ; drawBackground
 ;
-; Clear page drawPage in both banks and draw the ground line. Runs in main
+; Clear page drawPage in both banks and draw the two lines. Runs in main
 ; and only writes to aux
 ;-----------------------------------------------------------------------------
 .proc   drawBackground
@@ -573,9 +711,16 @@ fill:
     dex
     bne     :-
 
-    lda     rowLo+GROUND_ROW
+    ldx     #GROUND_ROW
+    jsr     drawFloor
+    ldx     #LOWER_ROW
+    ; fall through
+
+; X = row: draw a line across the screen
+drawFloor:
+    lda     rowLo,x
     sta     screenPtr
-    lda     rowHi+GROUND_ROW
+    lda     rowHi,x
     clc
     adc     drawPage
     sta     screenPtr+1
@@ -708,9 +853,11 @@ machineType:    .byte   MACHINE_IIE
 runnerX:        .word   START_X*16      ; 12.4
 runnerY:        .word   FLOOR_ROW*16    ; 12.4
 moveIndex:      .byte   0               ; MOVE_*
-poseIndex:      .byte   0
+stepIndex:      .byte   0
 poseTimer:      .byte   0               ; game frames left
 moving:         .byte   0               ; bit 7
+dropState:      .byte   DROP_NONE
+fallSpeed:      .byte   0               ; 1/16 rows a game frame
 
 ; Box last drawn on each page (pageRows = 0: none)
 pagePtrLo:      .byte   0,0
@@ -747,7 +894,6 @@ rowHi:
     .endrepeat
 
 .include "poseData.asm"
-.assert FRAME_SIZE = 32, error, "setPose multiplies by 32"
 
 ;-----------------------------------------------------------------------------
 ; Mirrored drawing code
