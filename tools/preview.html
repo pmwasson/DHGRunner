@@ -1,0 +1,355 @@
+<title>Parkour Run Cycle</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday, a dev tool for a hobby game
+   IDEA an Apple II monitor showing the sprite at true pixel size
+   PICTURE the stick figure rasterised to a 40x40 grid, scaled up, animating
+   COLOUR black screen, white sprite, hi-res green ground, violet far limbs, orange onion skin
+   TYPE Space Grotesk + Inter
+   LAYOUT screen left, controls + angle table right; stacks on phone */
+:root{color-scheme:dark;--bg:#0c0d0e;--panel:#17191b;--line:#2a2d30;--ink:#eceff1;--dim:#9aa2a8;--green:#14f53c;--violet:#c86bff;--orange:#ff8a3c}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip;margin:0}
+.band{padding-block:clamp(24px,4vw,48px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px));max-width:1240px;margin:0 auto}
+h1{font:700 clamp(32px,5vw,46px)/1.05 "Space Grotesk",sans-serif;letter-spacing:-.02em;margin:0 0 6px}
+.sub{color:var(--dim);margin:0 0 24px}
+.main{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:24px}
+@media(max-width:760px){.main{grid-template-columns:minmax(0,1fr)}}
+.screen{background:#000;border:10px solid #2b2824;border-radius:18px;box-shadow:inset 0 0 40px rgba(255,255,255,.05);aspect-ratio:1;position:relative}
+.screen canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.tag{position:absolute;left:12px;top:10px;font:500 14px "Space Grotesk",sans-serif;color:#f2f2ea}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:#22262a;color:var(--ink);cursor:pointer}
+button:hover{background:#2c3136}
+button.on{background:var(--green);color:#000;border-color:var(--green)}
+label{display:flex;gap:10px;align-items:center;color:var(--dim);font-size:15px}
+input[type=range]{flex:1;accent-color:var(--green)}
+.strip{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;margin-top:20px}
+.strip canvas{width:100%;aspect-ratio:1;background:#000;border:2px solid var(--line);border-radius:6px;image-rendering:pixelated;cursor:pointer}
+.strip canvas.cur{border-color:var(--green)}
+.strip span{display:block;text-align:center;font-size:13px;color:var(--dim)}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:5px 6px;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-weight:400}
+td.n{text-align:right}
+h2{font:700 18px "Space Grotesk",sans-serif;margin:0 0 10px}
+.note{color:var(--dim);font-size:14px;margin:8px 0 0}
+</style>
+
+<div class="band">
+  <h1>Parkour animations</h1>
+  <p class="sub">Frames from the joint-angle skeleton, drawn in Apple IIe double hi-res monochrome (560×192). Each pixel is under half as wide as it is tall, so this 88×40 window shows as roughly square. Solid limbs are the near side, dithered limbs the far side.</p>
+  <div class="main">
+    <div>
+      <div class="screen"><canvas id="big" width="88" height="40"></canvas><div class="tag" id="tag">RUN 0</div></div>
+      <div class="strip" id="strip"></div>
+    </div>
+    <div>
+      <div class="panel">
+        <div class="row" id="anims" style="margin-bottom:12px">
+          <button data-a="run" class="on">Run</button>
+          <button data-a="walk">Walk</button>
+          <button data-a="jump">Jump</button>
+          <button data-a="vault">Kong vault</button>
+          <button data-a="climb">Ledge climb</button>
+          <button data-a="slide">Slide</button>
+          <button data-a="rope">Rope traverse</button>
+          <button data-a="rjump">Running jump</button>
+          <button data-a="roll">Landing roll</button>
+          <button data-a="wallrun">Wall run</button>
+          <button data-a="mantle">Short-wall mantle</button>
+          <button data-a="turn">Turn around</button>
+          <button data-a="idle">Idle 1</button>
+          <button data-a="idle2">Idle 2</button>
+          <button data-a="ropeup">Rope climb</button>
+        </div>
+        <div class="row">
+          <button id="play" class="on">Pause</button>
+          <button id="prev">◀ Step</button>
+          <button id="next">Step ▶</button>
+          <button id="onion">Onion skin</button>
+          <button id="move" class="on">Moving</button>
+        </div>
+        <label style="margin-top:14px">Speed <input id="speed" type="range" min="2" max="16" value="8"><span id="fps">8 fps</span></label>
+      </div>
+      <div class="panel">
+        <h2 id="phase">Contact</h2>
+        <table><thead><tr><th>Bone</th><th class="n">Near</th><th class="n">Far</th></tr></thead><tbody id="angles"></tbody></table>
+        <p class="note">Angles in degrees: 0 points straight down, positive swings forward. <span id="anote"></span></p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+{
+const B={torso:8,neck:2,headR:2,uarm:4,farm:4,thigh:5,shin:5};
+const half=[
+ {name:"Contact",lean:15,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110},
+ {name:"Down",lean:15,hip_y:1,air:0,n_thigh:15,n_shin:-10,f_thigh:-10,f_shin:-95,n_uarm:-20,n_farm:60,f_uarm:25,f_farm:100},
+ {name:"Passing",lean:15,hip_y:0,air:0,n_thigh:-5,n_shin:-15,f_thigh:30,f_shin:-50,n_uarm:5,n_farm:80,f_uarm:-5,f_farm:80},
+ {name:"Up (airborne)",lean:15,hip_y:-1,air:2,n_thigh:-25,n_shin:-45,f_thigh:50,f_shin:0,n_uarm:30,n_farm:100,f_uarm:-30,f_farm:50}];
+const parts=["thigh","shin","uarm","farm"];
+const mirror=p=>{const m={...p};parts.forEach(k=>{m["n_"+k]=p["f_"+k];m["f_"+k]=p["n_"+k]});return m};
+const anims={
+ run:{travel:"feet",frames:[...half,...half.map(mirror)],note:"Frames 4–7 mirror 0–3 with the sides swapped. With Moving on, the planted foot stays put on the ground and he runs across the screen."},
+ jump:{note:"Standing jump. Air is only a preview lift: real height comes from the jump physics. Crouch, apex and landing hold for 2 ticks.",frames:[
+  {name:"Crouch",hold:2,lean:35,hip_y:0,air:0,n_thigh:70,n_shin:-15,f_thigh:60,f_shin:-25,n_uarm:-50,n_farm:-30,f_uarm:-40,f_farm:-20},
+  {name:"Takeoff",lean:15,hip_y:0,air:1,n_thigh:-10,n_shin:-15,f_thigh:0,f_shin:-10,n_uarm:150,n_farm:160,f_uarm:140,f_farm:150},
+  {name:"Rise",lean:10,hip_y:0,air:5,n_thigh:80,n_shin:0,f_thigh:60,f_shin:-20,n_uarm:120,n_farm:150,f_uarm:110,f_farm:140},
+  {name:"Apex tuck",hold:2,lean:10,hip_y:0,air:6,n_thigh:95,n_shin:5,f_thigh:80,f_shin:-10,n_uarm:60,n_farm:100,f_uarm:50,f_farm:90},
+  {name:"Fall",lean:5,hip_y:0,air:4,n_thigh:30,n_shin:10,f_thigh:15,f_shin:0,n_uarm:100,n_farm:120,f_uarm:90,f_farm:110},
+  {name:"Land",hold:2,lean:30,hip_y:0,air:0,n_thigh:65,n_shin:-15,f_thigh:55,f_shin:-25,n_uarm:60,n_farm:90,f_uarm:50,f_farm:80}]},
+ vault:{box:{x0:17,x1:24,top:25},note:"Kong vault over a 6-row box: dive, both hands plant, knees tuck through between the arms. Plant and Tuck pin the hands to the box top; dx is the preview's sideways travel.",frames:[
+  {name:"Approach",dx:-12,lean:20,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110},
+  {name:"Takeoff",dx:-9,lean:50,hip_y:0,air:2,n_thigh:-30,n_shin:-50,f_thigh:-10,f_shin:-40,n_uarm:100,n_farm:95,f_uarm:95,f_farm:90},
+  {name:"Dive",dx:-6,lean:80,hip_y:0,air:7,n_thigh:-65,n_shin:-85,f_thigh:-55,f_shin:-75,n_uarm:60,n_farm:45,f_uarm:55,f_farm:40},
+  {name:"Plant",anchor:"n_hand",ax:19,ay:24,lean:70,hip_y:0,air:0,n_thigh:-30,n_shin:-110,f_thigh:-40,f_shin:-120,n_uarm:20,n_farm:15,f_uarm:15,f_farm:10},
+  {name:"Tuck",hold:2,anchor:"n_hand",ax:21,ay:24,lean:40,hip_y:0,air:0,n_thigh:105,n_shin:80,f_thigh:100,f_shin:75,n_uarm:-10,n_farm:-10,f_uarm:-15,f_farm:-15},
+  {name:"Release",dx:6,lean:10,hip_y:0,air:4,n_thigh:50,n_shin:20,f_thigh:40,f_shin:10,n_uarm:-60,n_farm:-40,f_uarm:-50,f_farm:-30},
+  {name:"Land",dx:10,lean:25,hip_y:0,air:0,n_thigh:50,n_shin:-5,f_thigh:30,f_shin:-20,n_uarm:50,n_farm:70,f_uarm:40,f_farm:60},
+  {name:"Run out",dx:13,lean:15,hip_y:1,air:0,n_thigh:15,n_shin:-10,f_thigh:-10,f_shin:-95,n_uarm:-20,n_farm:60,f_uarm:25,f_farm:100}]},
+ slide:{box:{x0:13,x1:18,top:0,bottom:19},note:"Slide under a low overhang with 11 rows of clearance. Slide frames pin the hip just above the ground; the lead leg is straight out and the trailing arm drags behind.",frames:[
+  {name:"Approach",dx:-17,lean:20,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110},
+  {name:"Drop",dx:-11,lean:-20,hip_y:0,air:0,n_thigh:60,n_shin:30,f_thigh:10,f_shin:-60,n_uarm:-30,n_farm:-20,f_uarm:20,f_farm:45},
+  {name:"Slide",anchor:"hip",ax:17,ay:28.5,lean:-60,hip_y:0,air:0,n_thigh:85,n_shin:88,f_thigh:80,f_shin:-80,n_uarm:-70,n_farm:-85,f_uarm:60,f_farm:90},
+  {name:"Slide",hold:2,anchor:"hip",ax:25,ay:28.5,lean:-62,hip_y:0,air:0,n_thigh:86,n_shin:89,f_thigh:78,f_shin:-82,n_uarm:-72,n_farm:-88,f_uarm:65,f_farm:95},
+  {name:"Rise",dx:9,lean:20,hip_y:0,air:0,n_thigh:70,n_shin:-10,f_thigh:0,f_shin:-40,n_uarm:60,n_farm:80,f_uarm:30,f_farm:60},
+  {name:"Run out",dx:13,lean:15,hip_y:1,air:0,n_thigh:15,n_shin:-10,f_thigh:-10,f_shin:-95,n_uarm:-20,n_farm:60,f_uarm:25,f_farm:100}]},
+ rope:{H:44,noGround:true,rope:6,pit:true,travel:true,note:"Hand-over-hand traverse over a pit, looping in place like the run cycle; the game moves him along. Arms are drawn 1.3× longer for this move so they stand clear of the head. Each half: both hands on, let go, swing and reach; frames 3–5 repeat 0–2 with the hands swapped. With Moving on, the preview moves him a full stride per loop so each gripping hand stays put on the rope, crossing the screen in two loops; switch to In place to loop on the spot.",frames:(()=>{
+  // Elbows bend outward (upper arm 45° off vertical, forearm 10°) so the arms frame the head.
+  // Grip spacing G is the hands' horizontal spread, so each hand lands where the next frame pins it.
+  const ARM=1.3,L=4*ARM,rad=Math.PI/180,G=2*L*(Math.sin(45*rad)+Math.sin(10*rad)),g0=5,base={arm:ARM,ay:6.5,lean:0,hip_y:0,air:0};
+  const both=(back,g)=>{const front=back==="n"?"f":"n";
+    return{...base,name:"Both hands",anchor:back+"_hand",ax:g,[back+"_uarm"]:225,[back+"_farm"]:190,[front+"_uarm"]:135,[front+"_farm"]:170,
+      n_thigh:8,n_shin:-5,f_thigh:-6,f_shin:-15}};
+  const reach=(hang,g)=>{const free=hang==="n"?"f":"n";
+    return{...base,name:"Swing and reach",anchor:hang+"_hand",ax:g,lean:5,[hang+"_uarm"]:215,[hang+"_farm"]:175,[free+"_uarm"]:120,[free+"_farm"]:145,
+      n_thigh:-12,n_shin:-25,f_thigh:2,f_shin:-15}};
+  // In-between: the back hand lets go and drops behind while the body hangs straight under the front hand.
+  // The hanging elbow still bends out (upper arm 215°, forearm 145°) so it clears the head.
+  const letgo=(hang,g)=>{const free=hang==="n"?"f":"n";
+    return{...base,name:"Let go",anchor:hang+"_hand",ax:g,[hang+"_uarm"]:215,[hang+"_farm"]:145,[free+"_uarm"]:250,[free+"_farm"]:320,
+      n_thigh:0,n_shin:-12,f_thigh:-4,f_shin:-8}};
+  // In place: grips chosen so the hips sit near x=20 and swing about 1 forward through the reach.
+  const fr=[both("f",15.4),letgo("n",20.5),reach("n",19.2),both("n",15.5),letgo("f",20.5),reach("f",19.1)];
+  // trav: how far the preview shifts each frame so the gripping hand stays on its spot (grips g0, g0+G, g0+2G).
+  const grip=[15.4,15.4+G,15.4+G,15.4+G,15.4+2*G,15.4+2*G];
+  fr.forEach((f,k)=>{f.trav=grip[k]-f.ax});fr.stride=2*G;
+  return fr;})()},
+ rjump:{gap:{x0:9,x1:22},note:"Running jump over a 13-unit pit: push off the edge, split in the air, cycle the legs, reach and land back into the run.",frames:[
+  {name:"Last stride",dx:-14,lean:15,hip_y:0,air:0,n_thigh:-5,n_shin:-15,f_thigh:30,f_shin:-50,n_uarm:5,n_farm:80,f_uarm:-5,f_farm:80},
+  {name:"Takeoff",dx:-10,lean:20,hip_y:0,air:0,n_thigh:-35,n_shin:-50,f_thigh:70,f_shin:0,n_uarm:60,n_farm:100,f_uarm:-50,f_farm:-10},
+  {name:"Flight split",dx:-4,lean:15,hip_y:0,air:7,n_thigh:-45,n_shin:-80,f_thigh:75,f_shin:30,n_uarm:70,n_farm:110,f_uarm:-60,f_farm:-30},
+  {name:"Leg cycle",dx:2,lean:10,hip_y:0,air:7,n_thigh:40,n_shin:-40,f_thigh:20,f_shin:-30,n_uarm:115,n_farm:135,f_uarm:30,f_farm:60},
+  {name:"Reach",dx:8,lean:5,hip_y:0,air:5,n_thigh:60,n_shin:30,f_thigh:-25,f_shin:-60,n_uarm:-30,n_farm:10,f_uarm:70,f_farm:110},
+  {name:"Land",hold:2,dx:12,lean:25,hip_y:0,air:0,n_thigh:40,n_shin:-5,f_thigh:-15,f_shin:-70,n_uarm:-30,n_farm:40,f_uarm:50,f_farm:90}]},
+ roll:{note:"Drop from a height, absorb, and roll forward over the shoulder to come up running. Roll frames rotate one tucked pose and rest its lowest point on the ground.",frames:(()=>{
+  const T={hip_y:0,air:0,lean:30,n_thigh:100,n_shin:-10,f_thigh:95,f_shin:-15,n_uarm:90,n_farm:150,f_uarm:85,f_farm:145};
+  const rot=(p,d,extra)=>{const q={...p,...extra,lowest:true,lean:p.lean+d};for(const k of["thigh","shin","uarm","farm"])for(const s of["n_","f_"])q[s+k]=p[s+k]-d;return q};
+  return[
+   {name:"Drop",dx:-16,lean:5,hip_y:0,air:6,n_thigh:20,n_shin:5,f_thigh:5,f_shin:-5,n_uarm:120,n_farm:140,f_uarm:110,f_farm:130},
+   {name:"Impact",dx:-14,lean:45,hip_y:0,air:0,n_thigh:85,n_shin:-25,f_thigh:75,f_shin:-35,n_uarm:60,n_farm:90,f_uarm:50,f_farm:80},
+   rot(T,70,{name:"Tuck",cx:10}),rot(T,140,{name:"Roll: shoulder",cx:15}),rot(T,220,{name:"Roll: back",cx:20}),rot(T,300,{name:"Roll: hips",cx:25}),
+   {name:"Come up",dx:9,lean:35,hip_y:0,air:0,n_thigh:70,n_shin:-15,f_thigh:55,f_shin:-30,n_uarm:40,n_farm:70,f_uarm:30,f_farm:60},
+   {name:"Run out",dx:12,lean:15,hip_y:1,air:0,n_thigh:15,n_shin:-10,f_thigh:-10,f_shin:-95,n_uarm:-20,n_farm:60,f_uarm:25,f_farm:100}];})()},
+ wallrun:{H:60,ground:51,box:{x0:24,x1:40,top:12},note:"Run up a tall wall: plant a foot, two steps up the face, push and grab the top. The last frame matches the ledge climb's Grab, so it can flow straight into Hang.",frames:[
+  {name:"Approach",dx:-8,floor:50,lean:20,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110},
+  {name:"Plant",anchor:"n_foot",ax:23.5,ay:44,lean:-5,hip_y:0,air:0,n_thigh:70,n_shin:60,f_thigh:-25,f_shin:-50,n_uarm:-40,n_farm:10,f_uarm:60,f_farm:100},
+  {name:"Step up",anchor:"f_foot",ax:23.5,ay:38,lean:0,hip_y:0,air:0,f_thigh:80,f_shin:40,n_thigh:20,n_shin:-10,n_uarm:150,n_farm:165,f_uarm:30,f_farm:60},
+  {name:"Push",anchor:"n_foot",ax:23.5,ay:32,lean:-5,hip_y:0,air:0,n_thigh:60,n_shin:30,f_thigh:0,f_shin:-20,n_uarm:172,n_farm:178,f_uarm:168,f_farm:175},
+  {name:"Grab",hold:2,anchor:"n_hand",ax:24,ay:11,lean:0,hip_y:0,air:0,n_thigh:10,n_shin:-15,f_thigh:0,f_shin:-20,n_uarm:157,n_farm:164,f_uarm:160,f_farm:168}]},
+ mantle:{H:52,ground:45,box:{x0:24,x1:40,top:32},note:"Short-wall mantle over a 13-row wall: jump, plant both hands on top, knee up and stand, with no hang.",frames:[
+  {name:"Approach",dx:-8,floor:44,lean:20,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110},
+  {name:"Jump and reach",dx:-3,floor:44,lean:10,hip_y:0,air:4,n_thigh:30,n_shin:-10,f_thigh:-10,f_shin:-40,n_uarm:150,n_farm:160,f_uarm:140,f_farm:155},
+  {name:"Hands down",anchor:"n_hand",ax:24.5,ay:31,lean:20,hip_y:0,air:0,n_thigh:20,n_shin:-10,f_thigh:10,f_shin:-15,n_uarm:25,n_farm:10,f_uarm:20,f_farm:5},
+  {name:"Knee up",anchor:"n_hand",ax:25,ay:31,lean:30,hip_y:0,air:0,n_thigh:95,n_shin:-70,f_thigh:10,f_shin:-5,n_uarm:20,n_farm:10,f_uarm:15,f_farm:5},
+  {name:"Crouch",dx:7,floor:31,lean:30,hip_y:0,air:0,n_thigh:70,n_shin:-15,f_thigh:60,f_shin:-25,n_uarm:30,n_farm:50,f_uarm:20,f_farm:40},
+  {name:"Stand",hold:2,dx:8,floor:31,lean:3,hip_y:0,air:0,n_thigh:3,n_shin:0,f_thigh:-3,f_shin:-2,n_uarm:-5,n_farm:5,f_uarm:5,f_farm:10}]},
+ turn:{note:"Skid turn: running right, brake with the front foot, skid, pivot through a front-on pose and push off running left. Facing left is the same skeleton with every angle negated, so no extra pose data is needed.",frames:(()=>{
+  const L=p=>({...p,face:-1});
+  return[
+   {name:"Run",dx:-12,lean:15,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110},
+   {name:"Brake",dx:-7,lean:-15,hip_y:0,air:0,n_thigh:40,n_shin:30,f_thigh:-20,f_shin:-60,n_uarm:50,n_farm:80,f_uarm:-20,f_farm:30},
+   {name:"Skid",hold:2,dx:-4,lean:-25,hip_y:1,air:0,n_thigh:50,n_shin:45,f_thigh:10,f_shin:-30,n_uarm:70,n_farm:90,f_uarm:40,f_farm:70},
+   {name:"Pivot (front-on)",front:true,dx:-3,lean:0,hip_y:1,air:0,n_thigh:12,n_shin:8,f_thigh:-12,f_shin:-8,n_uarm:45,n_farm:30,f_uarm:-45,f_farm:-30},
+   L({name:"Push off left",dx:-4,lean:25,hip_y:0,air:0,n_thigh:50,n_shin:-10,f_thigh:-40,f_shin:-60,n_uarm:-40,n_farm:20,f_uarm:50,f_farm:100}),
+   L({name:"Run left: contact",dx:-9,lean:15,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110}),
+   L({name:"Run left: passing",dx:-13,lean:15,hip_y:0,air:0,n_thigh:-5,n_shin:-15,f_thigh:30,f_shin:-50,n_uarm:5,n_farm:80,f_uarm:-5,f_farm:80})];})()},
+ idle:{note:"Idle facing the camera: he stands still and taps his left foot, three taps then a pause. From the front the tapping foot lifts toward the camera, so the shin is drawn shorter (foreshortened) to raise the foot 2 rows.",frames:(()=>{
+  // Front-on: 'near' limbs are his left (screen right), 'far' his right; positive angles point to screen right.
+  const S={front:true,hip_y:0,air:0,lean:0,n_thigh:10,n_shin:5,f_thigh:-10,f_shin:-5,n_uarm:20,n_farm:14,f_uarm:-20,f_farm:-14};
+  const up={...S,name:"Tap: foot up",n_thigh:8,n_shin:2,n_shinK:0.6};
+  const down={...S,name:"Tap: foot down"};
+  return[{...S,name:"Stand",hold:6},up,down,up,down,up,{...down,hold:2}];})()},
+ idle2:{note:"Idle 2, facing the camera: he raises his left forearm across his chest, tips his head down to check his watch, holds, then lowers it. Tipping the head toward the camera is drawn by shortening the neck, which drops the head 1 to 2 rows.",frames:(()=>{
+  const S={front:true,hip_y:0,air:0,lean:0,n_thigh:10,n_shin:5,f_thigh:-10,f_shin:-5,n_uarm:20,n_farm:14,f_uarm:-20,f_farm:-14};
+  return[
+   {...S,name:"Stand",hold:5},
+   {...S,name:"Raise arm",n_uarm:35,n_farm:-30},
+   {...S,name:"Check watch",hold:6,n_uarm:28,n_farm:-90,neckK:0.1},
+   {...S,name:"Glance up",hold:2,n_uarm:28,n_farm:-90},
+   {...S,name:"Lower arm",n_uarm:30,n_farm:-20}];})()},
+ ropeup:{H:60,noGround:true,vrope:22,travel:"up",baseY:10,note:"Climbing straight up a hanging rope, hand over hand, knees clamping the rope on each reach and legs pushing on each pull. With Moving on, each gripping hand stays fixed on the rope and he climbs up the screen; In place loops on the spot.",frames:(()=>{
+  // Arms reach forward so they stand clear of the rope and head: straight arm 150/160 puts the hand high,
+  // folded arm 30/160 puts it level with the shoulder; both hands land the same distance in front (on the rope).
+  const r=Math.PI/180,hy=(u,f)=>-4*(Math.cos(u*r)+Math.cos(f*r)),G=hy(150,160)-hy(30,160),X=22,Y=20,base={hip_y:0,air:0,lean:0};
+  const clamp={n_thigh:70,n_shin:-20,f_thigh:62,f_shin:-28},push={n_thigh:30,n_shin:10,f_thigh:22,f_shin:2};
+  const reach=(hi,name)=>{const lo=hi==="n"?"f":"n";return{...base,...clamp,name,anchor:lo+"_hand",ax:X,ay:Y,[hi+"_uarm"]:150,[hi+"_farm"]:160,[lo+"_uarm"]:30,[lo+"_farm"]:160}};
+  const pull=(gr,name)=>{const fr=gr==="n"?"f":"n";return{...base,...push,name,anchor:gr+"_hand",ax:X,ay:Y,[gr+"_uarm"]:30,[gr+"_farm"]:160,[fr+"_uarm"]:140,[fr+"_farm"]:150}};
+  const fr=[reach("n","Reach: near hand high"),pull("n","Pull up"),reach("f","Reach: far hand high"),pull("f","Pull up")];
+  // Vertical travel so gripping hands stay put: each pull raises him by G.
+  [0,-G,-G,-2*G].forEach((t,k)=>fr[k].trav=t);fr.stride=-2*G;
+  return fr;})()},
+ walk:{travel:"feet",note:"Careful walk (Button 1): a short stride with one foot always on the ground and no airborne frame. Frames 4–7 mirror 0–3. With Moving on, the planted foot stays put and he covers about half the run's distance per loop.",frames:(()=>{
+  const h=[
+   {name:"Contact",lean:3,hip_y:0,air:0,n_thigh:22,n_shin:12,f_thigh:-18,f_shin:-30,n_uarm:-18,n_farm:-5,f_uarm:18,f_farm:30},
+   {name:"Down",lean:3,hip_y:0,air:0,n_thigh:15,n_shin:0,f_thigh:-10,f_shin:-45,n_uarm:-10,n_farm:0,f_uarm:10,f_farm:25},
+   {name:"Passing",lean:3,hip_y:0,air:0,n_thigh:0,n_shin:-2,f_thigh:15,f_shin:-35,n_uarm:0,n_farm:10,f_uarm:0,f_farm:15},
+   {name:"Up",lean:3,hip_y:0,air:0,n_thigh:-12,n_shin:-15,f_thigh:25,f_shin:0,n_uarm:10,n_farm:20,f_uarm:-10,f_farm:0}];
+  return[...h,...h.map(mirror)];})()},
+ climb:{H:60,noGround:true,box:{x0:24,x1:40,top:26},note:"Jump, grab the ledge corner, hang, pull up, mantle and stand. The hands stay pinned to the corner from Grab to Mantle; the last two frames stand on the ledge top.",frames:[
+  {name:"Reach",anchor:"n_hand",ax:23,ay:28,lean:5,hip_y:0,air:0,n_thigh:20,n_shin:-20,f_thigh:5,f_shin:-30,n_uarm:170,n_farm:175,f_uarm:172,f_farm:178},
+  {name:"Grab",anchor:"n_hand",ax:24,ay:25,lean:0,hip_y:0,air:0,n_thigh:10,n_shin:-15,f_thigh:0,f_shin:-20,n_uarm:157,n_farm:164,f_uarm:160,f_farm:168},
+  {name:"Hang",hold:3,anchor:"n_hand",ax:24,ay:25,lean:3,hip_y:0,air:0,n_thigh:25,n_shin:-25,f_thigh:15,f_shin:-30,n_uarm:158,n_farm:163,f_uarm:160,f_farm:166},
+  {name:"Pull up",anchor:"n_hand",ax:24,ay:25,lean:12,hip_y:0,air:0,n_thigh:20,n_shin:-35,f_thigh:5,f_shin:-25,n_uarm:-15,n_farm:155,f_uarm:-20,f_farm:150},
+  {name:"Mantle",anchor:"n_hand",ax:25,ay:25,lean:25,hip_y:0,air:0,n_thigh:95,n_shin:-80,f_thigh:10,f_shin:-5,n_uarm:20,n_farm:10,f_uarm:15,f_farm:5},
+  {name:"Crouch",dx:7,floor:25,lean:30,hip_y:0,air:0,n_thigh:70,n_shin:-15,f_thigh:60,f_shin:-25,n_uarm:30,n_farm:50,f_uarm:20,f_farm:40},
+  {name:"Stand",hold:2,dx:8,floor:25,lean:3,hip_y:0,air:0,n_thigh:3,n_shin:0,f_thigh:-3,f_shin:-2,n_uarm:-5,n_farm:5,f_uarm:5,f_farm:10}]}
+};
+let anim="run",frames=anims.run.frames;
+
+const step=(x,y,a,l)=>{const r=a*Math.PI/180;return[x+Math.sin(r)*l,y+Math.cos(r)*l]};
+function solve(p,S){
+  if(p.face<0){const q={...p,face:1,lean:-p.lean};for(const k of["thigh","shin","uarm","farm"])for(const s of["n_","f_"])q[s+k]=-p[s+k];p=q}
+  const hx=S/2,hy=S/2+p.hip_y,j={hip:[hx,hy]};
+  j.shoulder=step(hx,hy,180-p.lean,B.torso);
+  j.neck=step(...j.shoulder,180-p.lean,B.neck*(p.neckK??1)); // neckK<1: head tipped toward camera
+  j.head=step(...j.neck,180-p.lean,B.headR);
+  for(const s of["n","f"]){
+    j[s+"_knee"]=step(hx,hy,p[s+"_thigh"],B.thigh);
+    j[s+"_foot"]=step(...j[s+"_knee"],p[s+"_shin"],B.shin*(p[s+"_shinK"]||1)); // shinK: foreshortening
+    j[s+"_elbow"]=step(...j.shoulder,p[s+"_uarm"],B.uarm*(p.arm||1)); // arm: optional length exaggeration
+    j[s+"_hand"]=step(...j[s+"_elbow"],p[s+"_farm"],B.farm*(p.arm||1));
+  }
+  // Either pin a joint (a hand on the box) or plant the lowest foot on the ground.
+  let dx=p.dx||0,dy;
+  if(p.anchor){dx=p.ax-j[p.anchor][0];dy=p.ay-j[p.anchor][1]}
+  else{const ground=p.floor??S/2+B.thigh+B.shin;
+    // lowest: rest whatever part is lowest (shoulder, back, head) on the ground, for rolls
+    const low=p.lowest?Math.max(...Object.entries(j).map(([k,v])=>v[1]+(k==="head"?1.8:0))):Math.max(j.n_foot[1],j.f_foot[1]);
+    dy=ground-low-p.air}
+  if(p.cx!==undefined){const xs=Object.values(j).map(v=>v[0]);dx=p.cx-xs.reduce((a,b)=>a+b,0)/xs.length}
+  for(const k in j)j[k]=[j[k][0]+dx,j[k][1]+dy];
+  return j;
+}
+// For travelling cycles: work out how far to shift each frame so the planted foot doesn't slide.
+// Frames where the same foot is down in both get the exact shift; airborne or foot-swap steps get the average.
+function computeTravel(fr){
+  const n=fr.length,J=fr.map(f=>solve(f,40));
+  const planted=k=>fr[k].air>0?null:(J[k].n_foot[1]>=J[k].f_foot[1]?"n_foot":"f_foot");
+  const d=fr.map((f,k)=>{const m=(k+1)%n,p=planted(k);return p&&p===planted(m)?J[k][p][0]-J[m][p][0]:null});
+  const known=d.filter(v=>v!==null),avg=known.reduce((a,b)=>a+b,0)/known.length;
+  let t=0;fr.forEach((f,k)=>{f.trav=t;t+=d[k]??avg});fr.stride=t;
+}
+const bones=s=>[["hip",s+"_knee"],[s+"_knee",s+"_foot"],["shoulder",s+"_elbow"],[s+"_elbow",s+"_hand"]];
+
+// Double hi-res mono: 560 px across a 4:3 screen, 192 rows tall.
+// One pixel is (4/560)/(3/192) = 0.457 as wide as it is tall, so x is stretched by ~2.19.
+const PX=(4/560)/(3/192),XS=1/PX,W=88;let H=40;
+let OX=0,OY=0; // preview-only drift for moves that travel (OX sideways, OY up/down)
+const toDHR=([x,y])=>[(x-20+OX)*XS+W/2,y+OY];
+const PAT={solid:()=>true,dither:(x,y)=>(x+y)%2===0,ghost:(x,y)=>(x+2*y)%4===0};
+function line(ctx,a,b,pat){ // Bresenham in DHR pixel space
+  let[x0,y0]=toDHR(a).map(Math.round),[x1,y1]=toDHR(b).map(Math.round);
+  const dx=Math.abs(x1-x0),dy=-Math.abs(y1-y0),sx=x0<x1?1:-1,sy=y0<y1?1:-1;let e=dx+dy;
+  for(;;){if(pat(x0,y0))ctx.fillRect(x0,y0,1,1);if(x0===x1&&y0===y1)break;const e2=2*e;if(e2>=dy){e+=dy;x0+=sx}if(e2<=dx){e+=dx;y0+=sy}}
+}
+function figure(ctx,p,ghost){
+  const j=solve(p,40),near=ghost?PAT.ghost:PAT.solid,far=ghost?PAT.ghost:(p.front?PAT.solid:PAT.dither); // front-on: both sides solid
+  bones("f").forEach(([a,b])=>line(ctx,j[a],j[b],far));
+  bones("n").forEach(([a,b])=>line(ctx,j[a],j[b],near));
+  line(ctx,j.hip,j.shoulder,near);line(ctx,j.shoulder,j.neck,near);
+  // Solid head: fill every DHR pixel inside an ellipse stretched like everything else.
+  const[cx,cy]=toDHR(j.head),r=1.8,rx=r*XS;
+  for(let y=Math.floor(cy-r);y<=Math.ceil(cy+r);y++)for(let x=Math.floor(cx-rx);x<=Math.ceil(cx+rx);x++)
+    if(((x-cx)/rx)**2+((y-cy)/r)**2<=1&&near(x,y))ctx.fillRect(x,y,1,1);
+}
+function render(c,i,onion,ox=0,oy=0){
+  const ctx=c.getContext("2d");ctx.fillStyle="#000";ctx.fillRect(0,0,W,H);
+  ctx.fillStyle="#f2f2ea";
+  const GR=anims[anim].ground??31,gap=anims[anim].gap;
+  const gx=gap?[gap.x0,gap.x1].map(v=>Math.round(toDHR([v,0])[0])):null;
+  if(!anims[anim].noGround)for(let x=0;x<W;x++)if(!gx||x<gx[0]||x>gx[1])ctx.fillRect(x,GR,1,1);
+  if(gx)for(let y=GR;y<H;y++){ctx.fillRect(gx[0],y,1,1);ctx.fillRect(gx[1],y,1,1)}
+  const box=anims[anim].box,bot=box?.bottom??(anims[anim].noGround?H:GR);
+  if(box){const[x0]=toDHR([box.x0,0]).map(Math.round),[x1]=toDHR([box.x1,0]).map(Math.round);
+    for(let x=x0;x<=x1;x++){ctx.fillRect(x,box.top,1,1);if((x+0)%3===0)for(let y=box.top+1;y<bot;y++)if((x+y)%2===0)ctx.fillRect(x,y,1,1)}
+    for(let y=box.top;y<bot;y++){ctx.fillRect(x0,y,1,1);ctx.fillRect(x1,y,1,1)}
+    if(box.bottom){for(let x=x0;x<=x1;x++)ctx.fillRect(x,box.bottom,1,1)}
+    if(box.posts)for(let y=box.bottom+1;y<31;y++){ctx.fillRect(x0,y,1,1);ctx.fillRect(x1,y,1,1)}}
+  const A=anims[anim];
+  if(A.rope!==undefined)for(let x=0;x<W;x++)ctx.fillRect(x,A.rope,1,1);
+  if(A.vrope!==undefined){const rx=Math.round(toDHR([A.vrope,0])[0]);for(let y=0;y<H;y++)ctx.fillRect(rx,y,1,1)}
+  if(A.pit)for(let x=0;x<W;x++)if(x<14||x>W-15){ctx.fillRect(x,H-3,1,1);if((x+H)%2===0)ctx.fillRect(x,H-2,1,1);if(x%2===0)ctx.fillRect(x,H-1,1,1)}
+  OX=ox;OY=oy+(A.baseY||0);
+  if(onion)figure(ctx,frames[(i+frames.length-1)%frames.length],true);
+  figure(ctx,frames[i],false);
+  OX=0;OY=0;
+}
+
+const big=document.getElementById("big"),strip=document.getElementById("strip");
+let thumbs=[];
+function buildStrip(){
+  H=anims[anim].H||40;big.height=H;
+  if(anims[anim].travel==="feet"&&frames.stride===undefined)computeTravel(frames);
+  const ar=`${(W*PX).toFixed(2)}/${H}`;big.parentElement.style.aspectRatio=ar;
+  strip.style.gridTemplateColumns=`repeat(${frames.length},minmax(0,1fr))`;
+  strip.innerHTML=frames.map((f,i)=>`<div><canvas width="88" height="${H}" style="aspect-ratio:${ar}" data-i="${i}"></canvas><span>${i}</span></div>`).join("");
+  thumbs=[...strip.querySelectorAll("canvas")];
+  thumbs.forEach((c,i)=>render(c,i,false));
+  document.getElementById("anote").textContent=anims[anim].note;
+}
+buildStrip();
+
+let cur=0,playing=true,onion=false,fps=8,timer,tick=0,moving=true;
+const labels={thigh:"Thigh",shin:"Shin",uarm:"Upper arm",farm:"Forearm"};
+function show(i){
+  cur=(i+frames.length)%frames.length;
+  // Travelling moves creep forward a little each loop while playing, wrapping at the screen edge.
+  // As many whole loops as fit across the screen, then wrap back to the left edge.
+  const tv=anims[anim].travel,tr=tv&&moving,lp=tr?Math.max(1,Math.round(32/Math.abs(frames.stride))):1;
+  const off=tr?(Math.floor(tick/frames.length)%lp)*frames.stride+frames[cur].trav:0;
+  render(big,cur,onion,tr&&tv!=="up"?-16+off:0,tr&&tv==="up"?16+off:0);
+  document.getElementById("tag").textContent=anim.toUpperCase()+" "+cur;
+  document.getElementById("phase").textContent=`Frame ${cur}: ${frames[cur].name}`;
+  const p=frames[cur];
+  document.getElementById("angles").innerHTML=parts.map(k=>`<tr><td>${labels[k]}</td><td class="n">${p["n_"+k]}°</td><td class="n">${p["f_"+k]}°</td></tr>`).join("")+
+    `<tr><td>Torso lean</td><td class="n" colspan="2">${p.lean}°</td></tr><tr><td>Air (px)</td><td class="n" colspan="2">${p.air}</td></tr>`;
+  thumbs.forEach((c,k)=>c.classList.toggle("cur",k===cur));
+}
+function loop(){clearTimeout(timer);if(playing)timer=setTimeout(()=>{tick++;show(cur+1);loop()},(frames[cur].hold||1)*1000/fps)}
+document.getElementById("anims").onclick=e=>{
+  const a=e.target.dataset?.a;if(!a||a===anim)return;
+  anim=a;frames=anims[a].frames;tick=0;
+  document.getElementById("move").hidden=!anims[a].travel;
+  document.querySelectorAll("#anims button").forEach(b=>b.classList.toggle("on",b.dataset.a===a));
+  buildStrip();show(0);loop();
+};
+const playBtn=document.getElementById("play");
+playBtn.onclick=()=>{playing=!playing;playBtn.textContent=playing?"Pause":"Play";playBtn.classList.toggle("on",playing);loop()};
+document.getElementById("prev").onclick=()=>{if(playing)playBtn.click();show(cur-1)};
+document.getElementById("next").onclick=()=>{if(playing)playBtn.click();show(cur+1)};
+const moveBtn=document.getElementById("move");
+moveBtn.onclick=()=>{moving=!moving;moveBtn.textContent=moving?"Moving":"In place";moveBtn.classList.toggle("on",moving);show(cur)};
+const onionBtn=document.getElementById("onion");
+onionBtn.onclick=()=>{onion=!onion;onionBtn.classList.toggle("on",onion);show(cur)};
+document.getElementById("speed").oninput=e=>{fps=+e.target.value;document.getElementById("fps").textContent=fps+" fps";loop()};
+strip.onclick=e=>{const i=e.target.dataset?.i;if(i!==undefined){if(playing)playBtn.click();show(+i)}};
+show(0);loop();
+window.__dbg={solve,anims};
+}
+</script>
