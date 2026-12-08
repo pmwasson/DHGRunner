@@ -4,8 +4,8 @@ A 2D parkour game in 6502 assembly for the Apple IIe, drawn in **double hi-res m
 The runner is a procedurally drawn stick figure: poses are stored as joint angles, turned into
 line endpoints, and drawn with a line routine at runtime instead of stored as sprite bitmaps.
 
-This file records the design decisions made so far. The animation work is done; the next steps are
-the byte-table export and the 6502 line routine (see "Next steps").
+This file records the design decisions made so far. The animation work, the byte-table export and a
+first drawing test (the run cycle, page flipped) are done; see "Next steps".
 
 ## Files
 
@@ -17,6 +17,26 @@ the byte-table export and the 6502 line routine (see "Next steps").
   true pixel aspect, with onion skin, frame stepping and a Moving/In place switch. Its `solve()` is the
   same maths as `skeleton.py`. Pose data also lives inline in this file; if poses change, update both
   or regenerate `poses.json` from it.
+- `tools/exportPoses.py` writes `build/poseData.asm`: a 32-byte record per frame, all moves.
+- `src/game.asm` is the main program (currently the drawing test: Space = in place / moving, Esc = quit).
+- `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
+- `disk/` has the blank ProDOS template (volume `/DHGRUNNER`) and the built `dhgrunner.dsk`. `build/` is not in git.
+
+## Building
+
+- ca65 / cl65. Run `srcuild.bat` from `src`: exports poses, assembles, builds `disk\dhgrunner.dsk`
+  with `ac-windows` and starts AppleWin. Modelled on the user's newest project, HalfByteHero.
+- `RUNNER.SYSTEM` is cc65's `loader.system`: it loads and runs the BIN file `RUNNER` at its own address ($6000).
+  Its file buffer is at $BB00, so the program must end below that.
+- cl65's `-I` is for C only; assembler includes need `--asm-include-dir`.
+
+## Memory map
+
+- $0800-$1FFF free in both banks; $2000-$5FFF DHGR pages 1 and 2 (both banks).
+- $6000-$BAFF main: the program. Aux: only the `MIRROR` segment (`draw.asm`), copied by `copyToAux` to the
+  same addresses as in main; the rest is free.
+- Zero page is shared by both banks (ALTZP is never touched), so it carries all data between the two copies.
+- 80STORE must be off (`CLR80COL`), or `HISCR` selects aux instead of page 2.
 
 ## Display target
 
@@ -24,9 +44,9 @@ the byte-table export and the 6502 line routine (see "Next steps").
   (`(4/560)/(3/192)`), so x is stretched by ~2.19 to keep proportions.
 - In DHR, each row alternates 7-pixel groups between aux and main memory (aux byte, main byte, aux...).
 - **Page flipping** for flicker-free motion. Both DHR pages tie up 32K across main and aux.
-- The user has past projects with **mirrored drawing code in main and aux**: draw in main, switch banks,
-  and execution continues at the next byte in aux. They plan to share these when we write the drawing code.
-  Ask for them before writing the line routine.
+- **Mirrored drawing code in main and aux**, as in the user's MonoEdit project: draw in main, switch banks,
+  and execution continues at the next byte in aux. `initMonochrome` also comes from MonoEdit;
+  `initMachine` and `waitVBL` (IIe, IIc, IIgs) come from HalfByteHero.
 
 ## The character
 
@@ -92,7 +112,10 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
   - **flags**: which limbs are dithered, and whether this frame is an **exit frame** (can be interrupted)
 - Player position: **12.4 fixed point, 2 bytes per axis** (0-4095 whole pixels covers 560 wide with room to
   spare). Getting the pixel x means shifting right 4 across two bytes, once a frame.
-- Rough total: well under 2K for all frames.
+- Actual total: 32 bytes a frame, about 3.1K for all 97.
+- As built, the exporter writes finished endpoints; baking from angles at level start is not done yet.
+- The root (anchor) is x at the hip, y on the floor. When a hand or foot stays put between two frames, dx/dy
+  comes from its rounded offsets, so it doesn't slide even a pixel.
 
 ## Rendering plan
 
@@ -101,11 +124,14 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
   estimated at about 57K for 7 shifts, which is why we chose lines.)
 - **Draw each line twice: once with aux switched in, plotting only aux pixels, then once in main.**
   The user prefers this over building per-bank pixel lists, because the main and aux copies of the code
-  never need to share data; only the endpoint table is mirrored in both banks.
+  never need to share data. As built, the endpoints are in zero page, so they aren't mirrored either.
+- The code is identical in both banks; only `BankTables` differ. X = x mod 14, Y = x / 14, and `bankMask,x` is
+  0 for the other bank's pixels. Dither is one pattern per row in each bank. The head is always 4 rows (5, 7, 7, 5 pixels).
 - Erase by clearing his bounding box on the back page before drawing (fits page flipping), or by redrawing with XOR.
 - Dithered limbs: plot every other pixel along the line.
-- Cost estimate: about 70-80 pixels a frame at 60-80 cycles each, plus line setup, head and box clear,
-  is roughly **9,000 cycles, about half of a 1/60 s frame (about 17,000 cycles)**. Target 30 fps once there are scrolling and enemies.
+- **Measured cost** (6502 simulator, not yet optimized): a run frame is about 16,700 cycles: 12,000 drawing,
+  3,000 erasing, 1,600 setup. The original estimate was 9,000. A 1/60 s frame is about 17,000 cycles, so the
+  game loop is locked to **30 fps**, split around a vertical blank (erase and set up, wait, draw, wait, flip).
 
 ## Controls (proposed, context-sensitive like Prince of Persia)
 
@@ -144,7 +170,7 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 ## Next steps
 
-1. Exporter: extend `tools/skeleton.py` to write assembler byte tables (endpoints relative to anchor, 12.4 dx/dy,
-   duration, bbox, flags) for the user's assembler (ask which one).
-2. 6502 DHR line routine using the draw-twice-per-bank approach (get the user's mirrored main/aux code first).
-3. Test room: page flipping, joystick reading, move state machine with exit frames.
+1. Speed up the line drawing and erasing in `draw.asm`.
+2. Facing left (subtract x offsets) and clipping or keeping him off the screen edges.
+3. Test room: joystick reading, obstacles, move state machine with exit frames (`FLAG_EXIT` exists but no frame sets it).
+4. Bake endpoints from angles and bone lengths at level start.

@@ -1,0 +1,682 @@
+;-----------------------------------------------------------------------------
+; Paul Wasson - 2026
+;-----------------------------------------------------------------------------
+; DHGR Runner: drawing test
+;
+; Plays the run cycle with page flipping.
+;   Space   in place / moving
+;   Esc     quit to ProDOS
+;-----------------------------------------------------------------------------
+
+.include "defines.asm"
+
+; Memory map
+;   0800-1FFF   Free in both banks
+;   2000-3FFF   DHGR page 1
+;   4000-5FFF   DHGR page 2
+;   6000-BAFF   Main: program. Aux: drawing code (draw.asm) at the same
+;               addresses as in main, the rest is free
+
+POSE_TICKS      = 4             ; game frames (1/30 s) per animation tick
+FLOOR_ROW       = 120           ; where the feet rest
+GROUND_ROW      = FLOOR_ROW+1   ; the line below them
+START_X         = 280
+LEFT_X          = 40            ; moving: wrap from RIGHT_X to here
+RIGHT_X         = 512           ; (multiple of 16: only the high byte is tested)
+
+MACHINE_IIE     = 0
+MACHINE_IIC     = 1
+MACHINE_IIGS    = 2
+
+.import __MIRROR_LOAD__, __MIRROR_SIZE__
+
+.segment "CODE"
+
+;-----------------------------------------------------------------------------
+; main
+;-----------------------------------------------------------------------------
+.proc   main
+
+    jsr     checkMachine        ; doesn't return unless a 128K IIe or newer
+    jsr     initMachine
+    sta     CLR80COL            ; use RAMRD/RAMWRT for aux memory
+    jsr     copyToAux
+
+    lda     #$00
+    sta     drawPage
+    jsr     drawBackground
+    lda     #$20
+    sta     drawPage
+    jsr     drawBackground
+
+    jsr     setPose
+    jsr     initMonochrome      ; shows page 1, so page 2 is drawn first
+
+    ; 30 fps. The work is close to 1/60 s and sometimes over, so it is split
+    ; around a vertical blank: every game frame is exactly two of them
+loop:
+    jsr     loadBox             ; erase what was last drawn on this page
+    jsr     eraseBox
+    jsr     prepareFrame
+    jsr     readKeys
+    jsr     animate
+    jsr     waitVBL
+
+    jsr     drawRunner
+    jsr     waitVBL
+
+    ; Show the page just drawn and draw on the other one
+    lda     drawPage
+    beq     showPage1
+    sta     HISCR
+    lda     #$00
+    beq     :+                  ; always
+showPage1:
+    sta     LOWSCR
+    lda     #$20
+:
+    sta     drawPage
+    jmp     loop
+
+.endproc
+
+;-----------------------------------------------------------------------------
+; checkMachine
+;
+; Exit with a message unless this is a IIe or newer with 128K
+;-----------------------------------------------------------------------------
+.proc   checkMachine
+
+    lda     MACHID
+    bpl     bad
+    and     #$30
+    cmp     #$30
+    bne     bad
+    rts
+
+bad:
+    jsr     HOME
+    ldx     #0
+printLoop:
+    lda     message,x
+    beq     waitKey
+    ora     #$80
+    jsr     COUT
+    inx
+    bne     printLoop           ; always
+waitKey:
+    bit     KBDSTRB
+:
+    lda     KBD
+    bpl     :-
+    bit     KBDSTRB
+    jmp     exitProDOS
+
+message:
+    .byte   "REQUIRES A 128K APPLE IIE OR NEWER.",13
+    .byte   "PRESS ANY KEY TO EXIT",0
+
+.endproc
+
+;-----------------------------------------------------------------------------
+; copyToAux
+;
+; Copy the drawing code to the same addresses in aux (whole pages), then
+; the aux version of its bank tables
+;-----------------------------------------------------------------------------
+.proc   copyToAux
+
+    lda     #<__MIRROR_LOAD__
+    sta     srcPtr
+    lda     #>__MIRROR_LOAD__
+    sta     srcPtr+1
+    ldx     #>(__MIRROR_SIZE__+255)
+    ldy     #0
+
+    sta     RAMWRTON            ; read main, write aux
+:
+    lda     (srcPtr),y
+    sta     (srcPtr),y
+    iny
+    bne     :-
+    inc     srcPtr+1
+    dex
+    bne     :-
+
+    ldx     #AUX_TABLES_SIZE-1
+:
+    lda     auxTables,x
+    sta     bankTables,x
+    dex
+    bpl     :-
+    sta     RAMWRTOFF
+    rts
+
+.endproc
+
+;-----------------------------------------------------------------------------
+; readKeys
+;-----------------------------------------------------------------------------
+.proc   readKeys
+    lda     KBD
+    bpl     done
+    bit     KBDSTRB
+    cmp     #KEY_ESC
+    beq     quit
+    cmp     #KEY_SPACE
+    bne     done
+    lda     moving
+    eor     #$80
+    sta     moving
+done:
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; quit
+;
+; Back to text and color, exit to ProDOS
+;-----------------------------------------------------------------------------
+.proc   quit
+    lda     machineType
+    cmp     #MACHINE_IIGS
+    bne     :+
+    lda     #$01
+    sta     NEWVIDEO            ; color
+:
+    sta     TXTSET
+    sta     LOWSCR
+    sta     CLR80VID
+    sta     DHIRESOFF
+    ; fall through
+.endproc
+
+.proc   exitProDOS
+    jsr     MLI
+    .byte   CMD_QUIT
+    .word   quitParams
+quitParams:
+    .byte   4,0,0,0,0,0,0
+.endproc
+
+;-----------------------------------------------------------------------------
+; animate
+;
+; Count down the pose's time, then move by its root motion and go to the
+; next pose of the run cycle
+;-----------------------------------------------------------------------------
+.proc   animate
+    dec     poseTimer
+    bne     done
+
+    bit     moving
+    bpl     nextPose
+    ldy     #FRAME_DX
+    clc
+    lda     (framePtr),y
+    adc     runnerX
+    sta     runnerX
+    iny
+    lda     (framePtr),y
+    adc     runnerX+1
+    sta     runnerX+1
+    iny                         ; FRAME_DY
+    clc
+    lda     (framePtr),y
+    adc     runnerY
+    sta     runnerY
+    iny
+    lda     (framePtr),y
+    adc     runnerY+1
+    sta     runnerY+1
+
+    lda     runnerX+1           ; past the right side?
+    cmp     #>(RIGHT_X*16)
+    bcc     nextPose
+    lda     #<(LEFT_X*16)
+    sta     runnerX
+    lda     #>(LEFT_X*16)
+    sta     runnerX+1
+
+nextPose:
+    ldx     poseIndex
+    inx
+    cpx     #RUN_FRAMES
+    bne     :+
+    ldx     #0
+:
+    stx     poseIndex
+    jmp     setPose             ; tail call
+done:
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; setPose
+;
+; Point framePtr at runFrames + poseIndex * FRAME_SIZE, start its timer
+;-----------------------------------------------------------------------------
+.proc   setPose
+    lda     #0
+    sta     framePtr+1
+    lda     poseIndex
+    .repeat 5                   ; * 32
+    asl
+    rol     framePtr+1
+    .endrepeat
+    clc
+    adc     #<runFrames
+    sta     framePtr
+    lda     framePtr+1
+    adc     #>runFrames
+    sta     framePtr+1
+
+    ldy     #FRAME_HOLD
+    lda     (framePtr),y
+    tax
+    lda     #0
+    clc
+:
+    adc     #POSE_TICKS
+    dex
+    bne     :-
+    sta     poseTimer
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; prepareFrame
+;
+; Work out where everything in the frame at framePtr goes on page drawPage,
+; with the root at runnerX, runnerY: joints and head in zero page for
+; drawRunner, and the box to erase next time this page is drawn
+;-----------------------------------------------------------------------------
+.proc   prepareFrame
+
+    ldy     #FRAME_FLAGS
+    lda     (framePtr),y
+    sta     frameFlags
+
+    ; Whole pixels from 12.4
+    lda     runnerY+1
+    sta     tempZP
+    lda     runnerY
+    .repeat 4
+    lsr     tempZP
+    ror
+    .endrepeat
+    sta     anchorRow
+
+    lda     runnerX+1
+    sta     tempZP
+    lda     runnerX
+    .repeat 4
+    lsr     tempZP
+    ror
+    .endrepeat
+
+    ; Divide x (A, high byte in tempZP) by 14, taking out the 256s first:
+    ; 256 = 18 * 14 + 4
+    ldx     #0
+    ldy     tempZP
+    beq     divide
+hundreds:
+    clc
+    adc     #4
+    bcc     :+
+    iny                         ; carried into another 256
+:
+    pha
+    txa
+    clc
+    adc     #18
+    tax
+    pla
+    dey
+    bne     hundreds
+divide:
+    tay
+    txa
+    clc
+    adc     byteDiv14,y
+    sta     anchorCol
+    lda     byteMod14,y
+    clc
+    adc     #DIV_BIAS
+    sta     anchorMod
+
+    ; Joints
+    ldx     #JOINT_COUNT-1
+jointLoop:
+    txa
+    tay
+    lda     (framePtr),y        ; FRAME_X
+    sta     jointX,x
+    jsr     columnOf
+    sta     jointCol,x
+    lda     byteMod14,y
+    sta     jointMod,x
+
+    txa
+    clc
+    adc     #FRAME_Y
+    tay
+    lda     (framePtr),y
+    clc
+    adc     anchorRow
+    sta     jointRow,x
+    tay
+    lda     rowLo,y
+    sta     jointLo,x
+    lda     rowHi,y
+    clc
+    adc     drawPage
+    sta     jointHi,x
+    dex
+    bpl     jointLoop
+
+    ; Head: top left is 3 pixels left and 1 row above its joint
+    lda     jointX+JOINT_HEAD
+    sec
+    sbc     #3
+    jsr     columnOf
+    sta     headCol
+    lda     byteMod14,y
+    sta     headMod
+    ldy     jointRow+JOINT_HEAD
+    dey
+    lda     rowLo,y
+    sta     headPtr
+    lda     rowHi,y
+    clc
+    adc     drawPage
+    sta     headPtr+1
+
+    ; Box, remembered for this page
+    ldx     #0
+    lda     drawPage
+    beq     :+
+    inx
+:
+    ldy     #FRAME_TOP
+    lda     (framePtr),y
+    sta     tempZP
+    iny                         ; FRAME_BOTTOM
+    lda     (framePtr),y
+    sec
+    sbc     tempZP
+    sta     pageRows,x
+    inc     pageRows,x
+
+    ldy     #FRAME_LEFT
+    lda     (framePtr),y
+    jsr     columnOf
+    sta     temp2ZP
+    ldy     #FRAME_RIGHT
+    lda     (framePtr),y
+    jsr     columnOf
+    sec
+    sbc     temp2ZP
+    sta     pageLast,x
+
+    lda     tempZP
+    clc
+    adc     anchorRow
+    tay
+    lda     rowLo,y
+    clc
+    adc     temp2ZP             ; (a row never crosses a page)
+    sta     pagePtrLo,x
+    lda     rowHi,y
+    adc     drawPage            ; (carry clear)
+    sta     pagePtrHi,x
+    rts
+
+; A = x offset from the root: returns A = byte column, Y = index for
+; byteMod14. Keeps X
+columnOf:
+    clc
+    adc     anchorMod
+    tay
+    lda     byteDiv14,y
+    clc
+    adc     anchorCol
+    sec
+    sbc     #DIV_BIAS/14
+    rts
+
+.endproc
+
+;-----------------------------------------------------------------------------
+; loadBox
+;
+; Set up eraseBox with the box last drawn on page drawPage
+;-----------------------------------------------------------------------------
+.proc   loadBox
+    ldx     #0
+    lda     drawPage
+    beq     :+
+    inx
+:
+    lda     pagePtrLo,x
+    sta     boxPtr
+    lda     pagePtrHi,x
+    sta     boxPtr+1
+    lda     pageLast,x
+    sta     boxLast
+    lda     pageRows,x
+    sta     boxRows
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; drawBackground
+;
+; Clear page drawPage in both banks and draw the ground line. Runs in main
+; and only writes to aux
+;-----------------------------------------------------------------------------
+.proc   drawBackground
+    jsr     fill                ; main
+    sta     RAMWRTON
+    jsr     fill                ; aux
+    sta     RAMWRTOFF
+    rts
+
+fill:
+    lda     #0
+    sta     screenPtr
+    lda     #$20
+    clc
+    adc     drawPage
+    sta     screenPtr+1
+    ldx     #$20
+    ldy     #0
+    tya
+:
+    sta     (screenPtr),y
+    iny
+    bne     :-
+    inc     screenPtr+1
+    dex
+    bne     :-
+
+    lda     rowLo+GROUND_ROW
+    sta     screenPtr
+    lda     rowHi+GROUND_ROW
+    clc
+    adc     drawPage
+    sta     screenPtr+1
+    ldy     #39
+    lda     #$7f
+:
+    sta     (screenPtr),y
+    dey
+    bpl     :-
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; initMonochrome (from MonoEdit)
+;
+; Full screen double hi-res, monochrome, showing page 1
+;-----------------------------------------------------------------------------
+.proc   initMonochrome
+    ; // GS B&W
+    lda     machineType
+    cmp     #MACHINE_IIGS
+    bne     :+
+    lda     #$21
+    sta     NEWVIDEO
+:
+    ; // E B&W
+    sta     MIXCLR
+    sta     HIRES
+    sta     TXTCLR
+    sta     LOWSCR
+    ldx     #2
+:
+    sta     SET80COL
+    sta     SET80VID
+    sta     CLR80VID
+    sta     DHIRESON
+    sta     DHIRESOFF
+    sta     SET80VID
+    sta     DHIRESON
+    dex
+    bne     :-
+    sta     CLR80COL            ; or HISCR would pick aux instead of page 2
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; initMachine (from HalfByteHero)
+;
+; Detect IIe / IIc / IIgs (sets machineType) and set up for waitVBL
+;   IIgs: slow to 1MHz
+;   IIc:  enable the VBL interrupt so RDVBLBAR latches it. CPU
+;         interrupts are masked so it is never actually taken.
+;-----------------------------------------------------------------------------
+.proc   initMachine
+
+    ; ID routine clears carry on a IIgs, is an RTS on 8-bit machines
+    sec
+    jsr     IDROUTINE
+    bcs     notGS
+
+    lda     #MACHINE_IIGS
+    sta     machineType
+    lda     CYAREG
+    and     #%01111111          ; bit 7 = 0 for 1MHz
+    sta     CYAREG
+    rts
+
+notGS:
+    lda     ROMID_FBC0
+    bne     done                ; IIe (machineType defaults to MACHINE_IIE)
+
+    lda     #MACHINE_IIC
+    sta     machineType
+    sei                         ; latch the VBL interrupt, never take it
+    sta     IOUDISOFF           ; enable access to IOU
+    sta     ENVBL               ; enable VBL interrupt
+    sta     IOUDISON            ; disable access to IOU
+    bit     PTRIG               ; clear any pending VBL flag
+done:
+    rts
+
+.endproc
+
+;-----------------------------------------------------------------------------
+; waitVBL (from HalfByteHero)
+;
+; Wait for the start of vertical blank
+;   IIe:  RDVBLBAR bit 7 is 0 during vertical blank
+;   IIgs: RDVBLBAR bit 7 is 1 during vertical blank (inverted)
+;   IIc:  RDVBLBAR bit 7 is set by the VBL interrupt and cleared by
+;         reading PTRIG
+;-----------------------------------------------------------------------------
+.proc   waitVBL
+
+    lda     machineType
+    beq     iie
+    cmp     #MACHINE_IIGS
+    beq     iigs
+
+iic:
+    bit     PTRIG               ; clear an old flag
+:
+    lda     RDVBLBAR
+    bpl     :-                 ; wait for VBL interrupt flag
+    rts
+
+iie:
+    lda     RDVBLBAR
+    bpl     iie                 ; in blank, wait for it to end
+:
+    lda     RDVBLBAR
+    bmi     :-                  ; drawing, wait for blank to start
+    rts
+
+iigs:
+    lda     RDVBLBAR
+    bmi     iigs                ; in blank, wait for it to end
+:
+    lda     RDVBLBAR
+    bpl     :-                  ; drawing, wait for blank to start
+    rts
+
+.endproc
+
+;-----------------------------------------------------------------------------
+; Variables
+;-----------------------------------------------------------------------------
+
+machineType:    .byte   MACHINE_IIE
+runnerX:        .word   START_X*16      ; 12.4
+runnerY:        .word   FLOOR_ROW*16    ; 12.4
+poseIndex:      .byte   0
+poseTimer:      .byte   0               ; game frames left
+moving:         .byte   0               ; bit 7
+
+; Box last drawn on each page (pageRows = 0: none)
+pagePtrLo:      .byte   0,0
+pagePtrHi:      .byte   0,0
+pageLast:       .byte   0,0
+pageRows:       .byte   0,0
+
+;-----------------------------------------------------------------------------
+; Tables
+;-----------------------------------------------------------------------------
+
+; Added to signed offsets before dividing by 14 (a multiple of 14)
+DIV_BIAS        = 126
+
+.align 256
+byteDiv14:
+    .repeat 256, I
+    .byte   I / 14
+    .endrepeat
+byteMod14:
+    .repeat 256, I
+    .byte   I .mod 14
+    .endrepeat
+
+; Screen address of each row (page 1)
+rowLo:
+    .repeat 192, I
+    .byte   <($2000 + (I & 7) * $400 + ((I / 8) & 7) * $80 + (I / 64) * $28)
+    .endrepeat
+.align 256
+rowHi:
+    .repeat 192, I
+    .byte   >($2000 + (I & 7) * $400 + ((I / 8) & 7) * $80 + (I / 64) * $28)
+    .endrepeat
+
+.include "poseData.asm"
+.assert FRAME_SIZE = 32, error, "setPose multiplies by 32"
+
+;-----------------------------------------------------------------------------
+; Mirrored drawing code
+;-----------------------------------------------------------------------------
+
+.include "draw.asm"

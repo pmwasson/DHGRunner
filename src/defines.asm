@@ -1,0 +1,84 @@
+;-----------------------------------------------------------------------------
+; Paul Wasson - 2026
+;-----------------------------------------------------------------------------
+; Predefined memory/ROM locations and zero page
+;-----------------------------------------------------------------------------
+
+; Grab ca65 defines to start with and then add missing ones
+.include "apple2.inc"
+
+; Zero page
+;---------------------------------------------------------
+; Zero page is the same memory for both banks (ALTZP is never touched), so
+; it is how the main and aux copies of the drawing code share data.
+; There is no BASIC, so the Applesoft locations ($50 up) are free.
+
+; Pointers
+framePtr        :=  $06     ; animation frame record (word)
+screenPtr       :=  $08     ; screen row being drawn (word)
+srcPtr          :=  $19     ; copy to aux (word)
+
+; Line drawing
+lineErr         :=  $60
+lineDX          :=  $61     ; absolute
+lineDY          :=  $62
+lineCount       :=  $63     ; pixels left
+lineLeft        :=  $64     ; bit 7 set: the line goes left
+lineMask        :=  $65     ; pixels allowed on this row (dither)
+lineFlip        :=  $66     ; EOR for lineMask on each new row
+boneIdx         :=  $67
+frameFlags      :=  $68     ; FLAG_* of the frame being drawn
+
+; Erase box
+boxPtr          :=  $69     ; top left byte (word)
+boxLast         :=  $6b     ; width in bytes (per bank) - 1
+boxRows         :=  $6c     ; 0 = nothing to erase
+
+; Set up by prepareFrame
+drawPage        :=  $6d     ; $00 = draw page 1, $20 = draw page 2
+anchorCol       :=  $6e     ; runner x / 14
+anchorMod       :=  $6f     ; runner x mod 14, + DIV_BIAS
+anchorRow       :=  $70
+headCol         :=  $71     ; top left of the head
+headMod         :=  $72
+headPtr         :=  $73     ; (word)
+tempZP          :=  $75
+temp2ZP         :=  $76
+
+; Joints (JOINT_COUNT bytes each, 11)
+jointX          :=  $80     ; signed offset from the root
+jointRow        :=  $8b     ; screen row
+jointCol        :=  $96     ; x / 14
+jointMod        :=  $a1     ; x mod 14
+jointLo         :=  $ac     ; screen address of the row
+jointHi         :=  $b7
+
+; Soft switches
+;---------------------------------------------------------
+RAMRDOFF        := $C002    ; read main memory  $200 - $BFFF
+RAMRDON         := $C003    ; read aux memory   $200 - $BFFF
+RAMWRTOFF       := $C004    ; write main memory $200 - $BFFF
+RAMWRTON        := $C005    ; write aux memory  $200 - $BFFF
+CLR80VID        := $C00C
+SET80VID        := $C00D
+
+; 2GS
+NEWVIDEO        := $C029    ; New Video: 129=SHR, 1=None, Bit 6=Linearize, Bit 5=BW
+
+; ROM routines
+;---------------------------------------------------------
+HOME            := $FC58    ; Clear text screen
+COUT            := $FDED    ; Output a character
+IDROUTINE       := $FE1F    ; SEC, JSR: carry clear on IIgs (RTS on 8-bit machines)
+ROMID_FBC0      := $FBC0    ; $EA=IIe, $E0=enhanced IIe/IIgs, $00=IIc
+
+; PRODOS
+;---------------------------------------------------------
+MLI             := $BF00    ; PRODOS MLI call
+MACHID          := $BF98    ; machine id byte (bit 7 = 0: II or II+, bits 5-4 = 11: 128K)
+CMD_QUIT        = $65
+
+; Keyboard
+;---------------------------------------------------------
+KEY_ESC         = $9B
+KEY_SPACE       = $A0
