@@ -24,7 +24,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 
 ## Building
 
-- ca65 / cl65. Run `srcuild.bat` from `src`: exports poses, assembles, builds `disk\dhgrunner.dsk`
+- ca65 / cl65. Run `src\build.bat` from `src`: exports poses, assembles, builds `disk\dhgrunner.dsk`
   with `ac-windows` and starts AppleWin. Modelled on the user's newest project, HalfByteHero.
 - `RUNNER.SYSTEM` is cc65's `loader.system`: it loads and runs the BIN file `RUNNER` at its own address ($6000).
   Its file buffer is at $BB00, so the program must end below that.
