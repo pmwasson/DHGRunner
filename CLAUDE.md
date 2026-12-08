@@ -123,16 +123,19 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 - Bresenham lines straight into DHR: row address lookup, x -> byte and bit mask tables, bank select.
   Any horizontal position for free, so **no pre-shifted copies and no masks**. (Pre-shifted sprites were
   estimated at about 57K for 7 shifts, which is why we chose lines.)
-- **Draw each line twice: once with aux switched in, plotting only aux pixels, then once in main.**
-  The user prefers this over building per-bank pixel lists, because the main and aux copies of the code
-  never need to share data. As built, the endpoints are in zero page, so they aren't mirrored either.
-- The code is identical in both banks; only `BankTables` differ. X = x mod 14, Y = x / 14, and `bankMask,x` is
-  0 for the other bank's pixels. Dither is one pattern per row in each bank. The head is always 4 rows (5, 7, 7, 5 pixels).
+- **Walk each line once, switching banks mid-line.** Every 7 pixels the line crosses into the other bank:
+  `CrossBank` flips RAMRD/RAMWRT and execution carries on in the other copy. All line state is in registers or
+  zero page, so nothing is mirrored but code and tables. (The first version drew every line twice, once per bank.)
+- The code is identical in both banks; only `BankTables` (2 bytes) differ. Y = x / 14, X = 1..7 is the pixel in this
+  bank's byte, and `bitMask` is 0 at X = 0 and 8, so a crossing is found by the plot itself with no extra test.
+- There are 8 line loops: flat/steep, right/left, solid/dithered. Dither is one pattern per row in each bank.
+  The head is always 4 rows (5, 7, 7, 5 pixels).
+- `eraseBox` only writes, so it stays in main: both banks in one trip down the rows, one unrolled loop per width.
 - Erase by clearing his bounding box on the back page before drawing (fits page flipping), or by redrawing with XOR.
 - Dithered limbs: plot every other pixel along the line.
-- **Measured cost** (6502 simulator, not yet optimized): a run frame is about 16,700 cycles: 12,000 drawing,
-  3,000 erasing, 1,600 setup. The original estimate was 9,000. A 1/60 s frame is about 17,000 cycles, so the
-  game loop is locked to **30 fps**, split around a vertical blank (erase and set up, wait, draw, wait, flip).
+- **Measured cost** (6502 simulator): a run frame is about 9,500 cycles: 6,000 drawing, 1,900 erasing, 1,600 setup.
+  The worst pose (vault takeoff) is 10,500. A 1/60 s frame is 17,030 cycles, so he uses 56-62% of one. The loop is
+  still locked to **30 fps**, split around a vertical blank (erase and set up, wait, draw, wait, flip).
 
 ## Controls (proposed, context-sensitive like Prince of Persia)
 
@@ -171,7 +174,6 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 ## Next steps
 
-1. Speed up the line drawing and erasing in `draw.asm`.
-2. Facing left (subtract x offsets) and clipping or keeping him off the screen edges.
-3. Test room: joystick reading, obstacles, move state machine with exit frames (`FLAG_EXIT` exists but no frame sets it).
-4. Bake endpoints from angles and bone lengths at level start.
+1. Facing left (subtract x offsets) and clipping or keeping him off the screen edges.
+2. Test room: joystick reading, obstacles, move state machine with exit frames (`FLAG_EXIT` exists but no frame sets it).
+3. Bake endpoints from angles and bone lengths at level start.

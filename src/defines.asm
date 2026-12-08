@@ -25,7 +25,7 @@ lineDY          :=  $62
 lineCount       :=  $63     ; pixels left
 lineLeft        :=  $64     ; bit 7 set: the line goes left
 lineMask        :=  $65     ; pixels allowed on this row (dither)
-lineFlip        :=  $66     ; EOR for lineMask on each new row
+lineDither      :=  $66     ; bit 7 set: dither this line
 boneIdx         :=  $67
 frameFlags      :=  $68     ; FLAG_* of the frame being drawn
 
@@ -44,6 +44,7 @@ headMod         :=  $72
 headPtr         :=  $73     ; (word)
 tempZP          :=  $75
 temp2ZP         :=  $76
+lineTop         :=  $77     ; joint the line starts from
 
 ; Joints (JOINT_COUNT bytes each, 11)
 jointX          :=  $80     ; signed offset from the root

@@ -33,6 +33,7 @@ LEG = B["thigh"] + B["shin"]
 HEAD_HALF_WIDTH = 3     # head is 7 pixels wide...
 HEAD_ABOVE = 1          # ...and 4 rows: 1 above the head joint, 2 below
 HEAD_BELOW = 2
+MAX_WIDTH = 71          # always fits in eraseBox's 6 bytes (14 pixels each)
 FLAG_DITHER = 0x80      # far limbs dithered (side view)
 FLAG_EXIT = 0x40        # can be interrupted (not set on any frame yet)
 
@@ -130,6 +131,8 @@ def bounds(offs):
     hx, hy = offs["head"]
     xs = [x for x, _ in offs.values()] + [hx - HEAD_HALF_WIDTH, hx + HEAD_HALF_WIDTH]
     ys = [y for _, y in offs.values()] + [hy - HEAD_ABOVE, hy + HEAD_BELOW]
+    if max(xs) - min(xs) + 1 > MAX_WIDTH:
+        raise ValueError(f"pose is {max(xs) - min(xs) + 1} pixels wide")
     return min(xs), max(xs), min(ys), max(ys)
 
 

@@ -1,27 +1,29 @@
 ;-----------------------------------------------------------------------------
 ; Paul Wasson - 2026
 ;-----------------------------------------------------------------------------
-; Drawing code that exists in both main and aux memory
+; Drawing the runner
 ;
-; Each routine does its work in main, switches banks and does the same work
-; again: execution carries on in the aux copy at the same address. The code
-; is identical in both banks; only the tables at the end (BankTables) differ.
+; The MIRROR segment exists at the same addresses in main and aux memory, so
+; it can switch banks at any point and execution carries on in the other
+; copy. A line is walked once: every 7 pixels it crosses into the other bank
+; (CrossBank) and keeps going. The code is identical in both banks; only
+; BankTables differ, which is how a copy knows where it is.
 ;
-; Screen x is kept as a byte column (Y = x / 14) and a pixel in the 14 pixel
-; aux + main pair (X = x mod 14). bankMask,x is 0 for the 7 pixels that
-; belong to the other bank, so each pass plots only its own pixels.
+; While drawing, Y = byte column (x / 14) and X = 1..7, the pixel in this
+; bank's byte. bitMask is 0 for X = 0 and 8, which means: cross first.
 ;
 ; Variables are in zero page (shared). There is no clipping.
 ;-----------------------------------------------------------------------------
 
-.segment "MIRROR"
+.macpack longbranch
 
 ;-----------------------------------------------------------------------------
-; NextRow: move screenPtr down a row. Changes A and carry, keeps X and Y
+; NextRow: move screenPtr down a row. Changes A, keeps X and Y
+;
+; Carry must be clear, and it still is afterwards
 ;-----------------------------------------------------------------------------
 .macro  NextRow
     .local  done
-    clc
     lda     screenPtr+1
     adc     #4
     sta     screenPtr+1
@@ -31,63 +33,87 @@
 done:
 .endmacro
 
-;-----------------------------------------------------------------------------
-; drawRunner
-;
-; Draw the figure set up by prepareFrame, in both banks
-;-----------------------------------------------------------------------------
-.proc   drawRunner
-    jsr     drawFigure          ; main
-    sta     RAMWRTON
-    sta     RAMRDON
-    jsr     drawFigure          ; AUX
-    sta     RAMWRTOFF           ; AUX
-    sta     RAMRDOFF            ; AUX
-    rts
-.endproc
+;=============================================================================
+; Main memory only
+;=============================================================================
+
+.segment "CODE"
 
 ;-----------------------------------------------------------------------------
 ; eraseBox
 ;
-; Clear boxRows rows of boxLast+1 bytes from boxPtr, in both banks
+; Clear boxRows rows of boxLast+1 bytes from boxPtr, in both banks. It only
+; writes, so it can stay in main. One unrolled loop per width
 ;-----------------------------------------------------------------------------
-.proc   eraseBox
-    lda     boxRows
-    beq     done
-    jsr     clearBox            ; main
-    sta     RAMWRTON
-    sta     RAMRDON
-    jsr     clearBox            ; AUX
-    sta     RAMWRTOFF           ; AUX
-    sta     RAMRDOFF            ; AUX
-done:
-    rts
-.endproc
 
-.proc   clearBox
-    lda     boxPtr
-    sta     screenPtr
-    lda     boxPtr+1
-    sta     screenPtr+1
-    ldx     boxRows
+BOX_WIDTHS      = 6             ; widest box in bytes (exportPoses.py checks)
+
+.macro  ClearRows width
+    .local  rowLoop
 rowLoop:
-    ldy     boxLast
     lda     #0
-:
+    ldy     #width-1
     sta     (screenPtr),y
+    .repeat width-1
     dey
-    bpl     :-
+    sta     (screenPtr),y
+    .endrepeat
+    sta     RAMWRTON            ; aux
+    sta     (screenPtr),y
+    .repeat width-1
+    iny
+    sta     (screenPtr),y
+    .endrepeat
+    sta     RAMWRTOFF           ; main
     NextRow
     dex
     bne     rowLoop
     rts
+.endmacro
+
+.proc   eraseBox
+    ldx     boxRows
+    beq     done
+    lda     boxPtr
+    sta     screenPtr
+    lda     boxPtr+1
+    sta     screenPtr+1
+    ldy     boxLast
+    lda     clearHi,y           ; jump to clear1..clear6
+    pha
+    lda     clearLo,y
+    pha
+    clc                         ; for NextRow
+done:
+    rts
+
+clear1: ClearRows 1
+clear2: ClearRows 2
+clear3: ClearRows 3
+clear4: ClearRows 4
+clear5: ClearRows 5
+clear6: ClearRows 6
+
+clearLo:
+    .byte   <(clear1-1), <(clear2-1), <(clear3-1)
+    .byte   <(clear4-1), <(clear5-1), <(clear6-1)
+clearHi:
+    .byte   >(clear1-1), >(clear2-1), >(clear3-1)
+    .byte   >(clear4-1), >(clear5-1), >(clear6-1)
+.assert * - clearHi = BOX_WIDTHS, error, "one clear loop per width"
 .endproc
+
+;=============================================================================
+; Main and aux memory
+;=============================================================================
+
+.segment "MIRROR"
 
 ;-----------------------------------------------------------------------------
 ; nextGroup
 ;
 ; Finish NextRow when it leaves a group of 8 rows. The low byte of screenPtr
-; can include a column. Keeps X and Y
+; can include a column. Keeps X and Y, returns carry clear
 ;-----------------------------------------------------------------------------
 .proc   nextGroup
     lda     screenPtr+1
@@ -99,6 +125,7 @@ rowLoop:
     adc     #$80                ; next group
     sta     screenPtr
     bcc     done
+    clc
     inc     screenPtr+1
     lda     screenPtr+1
     and     #$04
@@ -107,7 +134,6 @@ rowLoop:
     and     #$fb
     sta     screenPtr+1
     lda     screenPtr
-    clc
     adc     #$28
     sta     screenPtr
 done:
@@ -115,156 +141,240 @@ done:
 .endproc
 
 ;-----------------------------------------------------------------------------
-; drawFigure
+; drawRunner
 ;
-; Draw this bank's pixels of every bone, then the head
+; Draw the figure set up by prepareFrame: the near bones, the far bones
+; (dithered in side view), then the head. Call from main, returns in main
 ;-----------------------------------------------------------------------------
-.proc   drawFigure
+.proc   drawRunner
+    lda     #0
+    sta     lineDither
     ldx     #BONE_COUNT-1
 boneLoop:
     stx     boneIdx
-    jsr     drawBone
+    jsr     drawBone            ; may come back in either bank
     ldx     boneIdx
+    cpx     #FAR_BONES
+    bne     :+
+    lda     frameFlags          ; far bones next: FLAG_DITHER is bit 7
+    sta     lineDither
+:
     dex
     bpl     boneLoop
-    ; fall through
-.endproc
 
-;-----------------------------------------------------------------------------
-; drawHead
-;
-; Solid head, 7 pixels wide and 4 rows: 5, 7, 7, 5 pixels
-;-----------------------------------------------------------------------------
-.macro  HeadRow byte0, byte1
-    lda     byte0,x
-    ora     (screenPtr),y
-    sta     (screenPtr),y
-    iny
-    lda     byte1,x
-    ora     (screenPtr),y
-    sta     (screenPtr),y
-    dey
-.endmacro
-
-.proc   drawHead
-    lda     headPtr
-    sta     screenPtr
-    lda     headPtr+1
-    sta     screenPtr+1
-    ldx     headMod
-    ldy     headCol
-    HeadRow headNarrow0, headNarrow1
-    NextRow
-    HeadRow headWide0, headWide1
-    NextRow
-    HeadRow headWide0, headWide1
-    NextRow
-    HeadRow headNarrow0, headNarrow1
+    jsr     drawHead
+    sta     RAMWRTOFF
+    sta     RAMRDOFF
     rts
 .endproc
 
 ;-----------------------------------------------------------------------------
-; drawBone
+; SetBank: switch to bank X (0 = main, 1 = aux) and carry on in its copy.
+; Keeps everything, flags included
+;-----------------------------------------------------------------------------
+.macro  SetBank
+    sta     RAMWRTOFF,x
+    sta     RAMRDOFF,x
+.endmacro
+
+;-----------------------------------------------------------------------------
+; StartBank: A = x mod 14. Switch to that pixel's bank, A = 0..6 in its byte
+;-----------------------------------------------------------------------------
+.macro  StartBank
+    .local  aux
+    ldx     #1
+    cmp     #7
+    bcc     aux
+    sbc     #7
+    dex
+aux:
+    SetBank
+.endmacro
+
+;-----------------------------------------------------------------------------
+; drawHead
 ;
-; X = bone. Bresenham line between its two joints, always drawn downward.
-; One of 4 loops: mostly horizontal or mostly vertical, going right or left.
+; Solid head, 7 pixels wide and 4 rows: 5, 7, 7, 5 pixels. It covers part of
+; one byte and the rest of the next one, which is in the other bank
+;-----------------------------------------------------------------------------
+.proc   drawHead
+    ldy     headCol
+    lda     headMod
+    StartBank
+    tax
+    beq     headBytes           ; all in one byte (tail call)
+    stx     tempZP
+    jsr     headBytes
+
+    ldx     nextBank            ; the next byte to the right
+    SetBank
+    beq     :+                  ; aux to main: same column
+    iny
+:
+    lda     tempZP
+    clc
+    adc     #7                  ; second half of the tables
+    tax
+    ; fall through
+
+; X = table index, Y = column
+headBytes:
+    lda     headPtr
+    sta     screenPtr
+    lda     headPtr+1
+    sta     screenPtr+1
+    clc                         ; for NextRow
+    lda     headNarrow,x
+    ora     (screenPtr),y
+    sta     (screenPtr),y
+    .repeat 2
+    NextRow
+    lda     headWide,x
+    ora     (screenPtr),y
+    sta     (screenPtr),y
+    .endrepeat
+    NextRow
+    lda     headNarrow,x
+    ora     (screenPtr),y
+    sta     (screenPtr),y
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; Line loops
 ;
-; lineErr holds the (negative) error, so carry out of the add means step
+; Bresenham, always downward. FlatLine (mostly horizontal) steps x every
+; pixel, SteepLine steps y. lineErr holds the (negative) error, so carry out
+; of the add means step the other way too.
+;
+; Carry is clear all the way around both loops: the add didn't carry, or the
+; subtract after it borrowed, and nothing else changes it
 ;-----------------------------------------------------------------------------
 
-.macro  Plot
+.macro  PlotPixel dither, cross
     .local  skip
-    lda     bankMask,x
-    beq     skip                ; other bank's pixel
+    lda     bitMask,x
+    beq     cross
+.if dither
     and     lineMask
+    beq     skip
+.endif
     ora     (screenPtr),y
     sta     (screenPtr),y
 skip:
 .endmacro
 
 .macro  StepX left
-    .local  done
 .if left
     dex
-    bpl     done
-    ldx     #13
-    dey
 .else
     inx
-    cpx     #14
-    bne     done
-    ldx     #0
-    iny
 .endif
-done:
 .endmacro
 
-.macro  StepY
+.macro  StepY dither
     NextRow
+.if dither
     lda     lineMask
-    eor     lineFlip
+    eor     #$7f
     sta     lineMask
+.endif
 .endmacro
 
-; Mostly horizontal: x every pixel, y when the error overflows
-.macro  FlatLine left
-    .local  loop, noStep, done
+; Off the side of this bank's byte: carry on at the near side of the next
+; byte, in the other bank
+.macro  CrossBank left, dither
+    .local  sameColumn
+    ldx     nextBank
+    SetBank
+.if left
+    bne     sameColumn          ; main to aux
+    dey
+sameColumn:
+    ldx     #7
+.else
+    beq     sameColumn          ; aux to main
+    iny
+sameColumn:
+    ldx     #1
+.endif
+.if dither
+    lda     lineMask
+    eor     #$7f                ; 7 pixels on is the other pattern
+    sta     lineMask
+.endif
+.endmacro
+
+.macro  FlatLine left, dither
+    .local  loop, step, cross, done
 loop:
-    Plot
+    PlotPixel dither, cross
     dec     lineCount
     beq     done
     StepX   left
-    clc
     lda     lineErr
     adc     lineDY
-    bcc     noStep
+    bcs     step
+    sta     lineErr
+    bcc     loop                ; always
+step:
     sbc     lineDX
     sta     lineErr
-    StepY
+    StepY   dither
     jmp     loop
-noStep:
-    sta     lineErr
+cross:
+    CrossBank left, dither
     jmp     loop
 done:
     rts
 .endmacro
 
-; Mostly vertical: y every pixel, x when the error overflows
-.macro  SteepLine left
-    .local  loop, noStep, done
+.macro  SteepLine left, dither
+    .local  loop, step, cross, done
 loop:
-    Plot
+    PlotPixel dither, cross
     dec     lineCount
     beq     done
-    StepY
-    clc
+    StepY   dither
     lda     lineErr
     adc     lineDX
-    bcc     noStep
+    bcs     step
+    sta     lineErr
+    bcc     loop                ; always
+step:
     sbc     lineDY
     sta     lineErr
     StepX   left
     jmp     loop
-noStep:
-    sta     lineErr
+cross:
+    CrossBank left, dither
     jmp     loop
 done:
     rts
 .endmacro
 
-.proc   drawBone
+; A = longest side: lineCount = A + 1, lineErr = -((A + 1) / 2)
+; Returns carry clear
+.macro  InitLine
+    clc
+    adc     #1
+    sta     lineCount
+    lsr
+    sta     lineErr
+    lda     #0
+    sec
+    sbc     lineErr
+    sta     lineErr
+    clc
+.endmacro
 
-    ; Solid, or dithered for far limbs in side view
-    lda     #$7f
-    sta     lineMask
-    ldy     #0
-    cpx     #FAR_BONES
-    bcs     :+
-    bit     frameFlags          ; FLAG_DITHER
-    bpl     :+
-    tay                         ; $7f
-:
-    sty     lineFlip
+;-----------------------------------------------------------------------------
+; drawBone
+;
+; X = bone. Draw the line between its two joints, dithered if lineDither has
+; bit 7 set. Returns in either bank
+;-----------------------------------------------------------------------------
+.proc   drawBone
 
     ; X = top joint, Y = bottom joint
     ldy     boneEnd,x
@@ -284,6 +394,7 @@ done:
     lda     lineDY
 :
     sta     lineDY
+    stx     lineTop
 
     ; Horizontal distance and direction
     lda     jointX,y
@@ -297,56 +408,72 @@ done:
 :
     sta     lineDX
 
-    ; Dither is the pixels where x + y is even, which is one pattern per
-    ; row in each bank
-    lda     lineFlip
-    beq     :+
-    lda     jointRow,x
-    and     #1
-    tay
-    lda     ditherRow,y
-    sta     lineMask
-:
+    ; First pixel
     lda     jointLo,x
     sta     screenPtr
     lda     jointHi,x
     sta     screenPtr+1
     ldy     jointCol,x
     lda     jointMod,x
+    StartBank
     tax
+    inx                         ; 1..7
 
     ; Pick the loop
     lda     lineDX
     cmp     lineDY
-    bcs     :+
-    jmp     steep
-:
-    jsr     initLine
+    jcc     steep
+
+    InitLine
+    bit     lineDither
+    jmi     flatDither
     bit     lineLeft
     bmi     flatLeft
-    FlatLine 0
+    FlatLine 0, 0
 flatLeft:
-    FlatLine 1
+    FlatLine 1, 0
+
+flatDither:
+    jsr     initDither
+    bit     lineLeft
+    bmi     flatDitherLeft
+    FlatLine 0, 1
+flatDitherLeft:
+    FlatLine 1, 1
 
 steep:
     lda     lineDY
-    jsr     initLine
+    InitLine
+    bit     lineDither
+    jmi     steepDither
     bit     lineLeft
     bmi     steepLeft
-    SteepLine 0
+    SteepLine 0, 0
 steepLeft:
-    SteepLine 1
+    SteepLine 1, 0
 
-; A = longest side: lineCount = A + 1, lineErr = -((A + 1) / 2)
-initLine:
+steepDither:
+    jsr     initDither
+    bit     lineLeft
+    bmi     steepDitherLeft
+    SteepLine 0, 1
+steepDitherLeft:
+    SteepLine 1, 1
+
+; Dither is the pixels where x + y is even, which is one pattern per row in
+; each bank. Keeps X and Y, returns carry clear
+initDither:
+    stx     tempZP
+    ldx     lineTop
+    lda     jointRow,x
+    lsr                         ; carry = odd row
+    ldx     tempZP
+    lda     ditherEven
+    bcc     :+
+    eor     #$7f
     clc
-    adc     #1
-    sta     lineCount
-    lsr
-    eor     #$ff
-    clc
-    adc     #1
-    sta     lineErr
+:
+    sta     lineMask
     rts
 
 .endproc
@@ -355,69 +482,53 @@ initLine:
 ; Tables that are the same in both banks
 ;-----------------------------------------------------------------------------
 
-; Bones as joint pairs. The far limbs are first (X < FAR_BONES)
+; Bones as joint pairs, the joint that is usually higher first (saves a
+; swap). The far limbs are first (X < FAR_BONES)
 FAR_BONES       = 4
 BONE_COUNT      = 10
 
+.align 64
 boneStart:
     .byte   JOINT_HIP, JOINT_F_KNEE, JOINT_SHOULDER, JOINT_F_ELBOW
     .byte   JOINT_HIP, JOINT_N_KNEE, JOINT_SHOULDER, JOINT_N_ELBOW
-    .byte   JOINT_HIP, JOINT_SHOULDER
+    .byte   JOINT_SHOULDER, JOINT_HEAD
 boneEnd:
     .byte   JOINT_F_KNEE, JOINT_F_FOOT, JOINT_F_ELBOW, JOINT_F_HAND
     .byte   JOINT_N_KNEE, JOINT_N_FOOT, JOINT_N_ELBOW, JOINT_N_HAND
-    .byte   JOINT_SHOULDER, JOINT_HEAD
+    .byte   JOINT_HIP, JOINT_SHOULDER
+
+; Pixels 1..7 of a byte, 0 = off the side
+bitMask:
+    .byte   0, $01,$02,$04,$08,$10,$20,$40, 0
+
+; Head rows starting at pixel 0..6 of a byte: the part in that byte, then
+; the part in the next one
+headNarrow:                     ; .#####.
+    .repeat 7, I
+    .byte   ($3e << I) & $7f
+    .endrepeat
+    .repeat 7, I
+    .byte   ($3e << I) >> 7
+    .endrepeat
+headWide:                       ; #######
+    .repeat 7, I
+    .byte   ($7f << I) & $7f
+    .endrepeat
+    .repeat 7, I
+    .byte   ($7f << I) >> 7
+    .endrepeat
 
 ;-----------------------------------------------------------------------------
 ; Tables that differ: the main version is here and the aux version is in
 ; AUXDATA, which copyToAux copies over this one in aux memory
 ;-----------------------------------------------------------------------------
 
-; Bits of a head row (pixels first..last of 7) in one byte, for each x mod 14
-.macro  HeadBits bank, column, first, last
-    .repeat 14, M
-        headAcc .set 0
-        .repeat last-first+1, P
-            headX .set M + first + P
-            .if (headX / 14 = column) .and ((headX .mod 14) / 7 = bank)
-                headAcc .set headAcc | (1 << (headX .mod 7))
-            .endif
-        .endrepeat
-        .byte   headAcc
-    .endrepeat
-.endmacro
-
-.macro  BankTables bank         ; 0 = aux, 1 = main
-    .repeat 14, I
-        .if I / 7 = bank
-        .byte   1 << (I .mod 7)
-        .else
-        .byte   0
-        .endif
-    .endrepeat
-    HeadBits bank, 0, 1, 5      ; narrow
-    HeadBits bank, 1, 1, 5
-    HeadBits bank, 0, 0, 6      ; wide
-    HeadBits bank, 1, 0, 6
-    .if bank = 0
-    .byte   $55, $2a            ; dither: even row, odd row
-    .else
-    .byte   $2a, $55
-    .endif
-.endmacro
-
-.align 128
 bankTables:
-    BankTables 1
-
-bankMask        := bankTables
-headNarrow0     := bankTables + 14
-headNarrow1     := bankTables + 28
-headWide0       := bankTables + 42
-headWide1       := bankTables + 56
-ditherRow       := bankTables + 70
+nextBank:       .byte   1       ; the other bank, for SetBank
+ditherEven:     .byte   $2a     ; dither pattern on even rows
 
 .segment "AUXDATA"
 auxTables:
-    BankTables 0
+                .byte   0
+                .byte   $55
 AUX_TABLES_SIZE = * - auxTables
