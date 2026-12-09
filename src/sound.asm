@@ -143,12 +143,13 @@ tuneIndex:      .byte   0               ; next note, 0 = no tune
 ; jump: ~1.4KHz rising. hand: a short slap, hands on something solid.
 ; rope: a soft rub for each hand, repeated while sliding.
 ; open: rising over 0.6 s (HalfByteHero's switch). Time running out: dum1 (G),
-; dum2 (E), then slam: a long, rough C as the exit shuts
-;                       step    runstep skid    land    jump    hand    rope    open    slam    dum1    dum2
-soundPitchTable:.byte   150,    110,    30,     120,    60,     90,     70,     200,    184,    118,    143
-soundSlideTable:.byte   0,      10,     5,      8,      <-3,    12,     10,     <-5,    0,      0,      0
-soundTicksTable:.byte   1,      2,      14,     4,      10,     3,      3,      36,     30,     8,      8
-soundNoiseTable:.byte   31,     31,     63,     0,      0,      15,     63,     0,      15,     0,      0
+; dum2 (E), then slam: a long, rough C as the exit shuts. thud: landing hard
+; from a long drop
+;                       step    runstep skid    land    jump    hand    rope    open    slam    dum1    dum2    thud
+soundPitchTable:.byte   150,    110,    30,     120,    60,     90,     70,     200,    184,    118,    143,    210
+soundSlideTable:.byte   0,      10,     5,      8,      <-3,    12,     10,     <-5,    0,      0,      0,      6
+soundTicksTable:.byte   1,      2,      14,     4,      10,     3,      3,      36,     30,     8,      8,      9
+soundNoiseTable:.byte   31,     31,     63,     0,      0,      15,     63,     0,      15,     0,      0,      31
 .assert * - soundNoiseTable = SOUND_COUNT, error, "sound tables don't match exportPoses.py"
 
 ; Tunes: pitch (as above, 0 = a rest) and length in ticks, ending with a length

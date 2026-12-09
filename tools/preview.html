@@ -168,9 +168,9 @@ const anims={
    {name:"Run out",dx:12,lean:15,hip_y:1,air:0,n_thigh:15,n_shin:-10,f_thigh:-10,f_shin:-95,n_uarm:-20,n_farm:60,f_uarm:25,f_farm:100}];})()},
  wallrun:{H:60,ground:51,box:{x0:24,x1:40,top:12},note:"Run up a tall wall: plant a foot, two steps up the face, push and grab the top. The last frame matches the ledge climb's Grab, so it can flow straight into Hang.",frames:[
   {name:"Approach",dx:-8,floor:50,lean:15,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110},
-  {name:"Plant",anchor:"n_foot",ax:23.5,ay:44,lean:-5,hip_y:0,air:0,n_thigh:70,n_shin:60,f_thigh:-25,f_shin:-50,n_uarm:-40,n_farm:10,f_uarm:60,f_farm:100},
-  {name:"Step up",anchor:"f_foot",ax:23.5,ay:38,lean:0,hip_y:0,air:0,f_thigh:80,f_shin:40,n_thigh:20,n_shin:-10,n_uarm:150,n_farm:165,f_uarm:30,f_farm:60},
-  {name:"Push",anchor:"n_foot",ax:23.5,ay:32,lean:-5,hip_y:0,air:0,n_thigh:60,n_shin:30,f_thigh:0,f_shin:-20,n_uarm:172,n_farm:178,f_uarm:168,f_farm:175},
+  {name:"Plant",sound:"runstep",anchor:"n_foot",ax:23.5,ay:44,lean:-5,hip_y:0,air:0,n_thigh:70,n_shin:60,f_thigh:-25,f_shin:-50,n_uarm:-40,n_farm:10,f_uarm:60,f_farm:100},
+  {name:"Step up",sound:"runstep",anchor:"f_foot",ax:23.5,ay:38,lean:0,hip_y:0,air:0,f_thigh:80,f_shin:40,n_thigh:20,n_shin:-10,n_uarm:150,n_farm:165,f_uarm:30,f_farm:60},
+  {name:"Push",sound:"jump",anchor:"n_foot",ax:23.5,ay:32,lean:-5,hip_y:0,air:0,n_thigh:60,n_shin:30,f_thigh:0,f_shin:-20,n_uarm:172,n_farm:178,f_uarm:168,f_farm:175},
   {name:"Grab",hold:2,anchor:"n_hand",ax:24,ay:11,lean:0,hip_y:0,air:0,n_thigh:10,n_shin:-15,f_thigh:0,f_shin:-20,n_uarm:157,n_farm:164,f_uarm:160,f_farm:168}]},
  mantle:{H:52,ground:45,box:{x0:24,x1:40,top:32},note:"Short-wall mantle over a 13-row wall: jump, plant both hands on top, knee up and stand, with no hang.",frames:[
   {name:"Approach",dx:-8,floor:44,lean:15,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110},

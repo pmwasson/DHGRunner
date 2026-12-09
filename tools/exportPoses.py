@@ -52,7 +52,7 @@ STEP_TICKS = 0x0F       # step: duration
 STEP_SOUND = 0x70       # step: sound
 # 1.., in sound.asm's order. Steps can only start the first 7
 SOUNDS = ("step", "runstep", "skid", "land", "jump", "hand", "rope",
-          "open", "slam", "dum1", "dum2")
+          "open", "slam", "dum1", "dum2", "thud")
 MAX_POSES = 85          # setPose works out pose * 3 in a byte
 
 

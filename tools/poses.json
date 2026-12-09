@@ -882,7 +882,8 @@
      "n_uarm": -40,
      "n_farm": 10,
      "f_uarm": 60,
-     "f_farm": 100
+     "f_farm": 100,
+     "sound": "runstep"
     },
     {
      "name": "Step up",
@@ -899,7 +900,8 @@
      "n_uarm": 150,
      "n_farm": 165,
      "f_uarm": 30,
-     "f_farm": 60
+     "f_farm": 60,
+     "sound": "runstep"
     },
     {
      "name": "Push",
@@ -916,7 +918,8 @@
      "n_uarm": 172,
      "n_farm": 178,
      "f_uarm": 168,
-     "f_farm": 175
+     "f_farm": 175,
+     "sound": "jump"
     },
     {
      "name": "Grab",

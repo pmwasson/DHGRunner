@@ -18,15 +18,17 @@ Boot `disk/dhgrunner.dsk` on an Apple IIe (enhanced), IIc or IIgs, or in an emul
 |---|---|---|
 | Left / right | Left / right arrows | Run (turns around when you change direction) |
 | Button 1 held | Closed-apple held | Walk carefully (stops at edges) |
-| Button 0 | Open-apple | Jump: standing jump, running jump, or vault a box ahead |
+| Button 0 | Open-apple | Jump: standing jump, running jump, vault a box ahead, or run up a wall |
 | Up / down | Up / down arrows | Grab a rope or ledge, climb up, slide down a rope |
 | | Space | Back to the start of the course |
 | | Tab | Move viewer (arrows pick a move, Space = in place / moving, F = flip) |
 | | Esc | Quit |
 
 On a rope, left or right turns him to face the other way, and jump lets go (or leaps off with a direction held).
-Facing a wall, up jumps and grabs its top. Hanging from a ledge, up climbs onto it, and down or jump lets go.
-There is no dying and no fall damage.
+Facing a wall, up jumps and grabs its top. Running at a wall, jump runs up it, even one too tall to jump to.
+Hanging from a ledge, up climbs onto it, and down or jump lets go.
+There is no dying and no fall damage, but a long drop leaves him crouching for a moment, which costs time. Hold
+down as he lands to roll out of it and keep running.
 
 ## Building
 

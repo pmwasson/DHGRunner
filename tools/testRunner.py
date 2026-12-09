@@ -8,7 +8,7 @@ Exports the poses and assembles src/game.asm into build/test.*, then checks:
           and letting go of the rope
   play    walking, running, turning, stopping, idling and jumping, with the
           joystick and then with the keyboard, on one long floor
-  room    the test room: edges, the pit, the way up, boxes, ropes, walls, and random play
+  room    the test room: edges, the pit, the way up, boxes, ropes, walls, long drops, and random play
   course  the plate, timer, exit and Space, and running the whole course
 
 Usage, from anywhere:
@@ -279,7 +279,7 @@ class Game:
                 continue
             lit = m.pixels(1 + m.page2)
             floors = self.floor_pixels()
-            assert floors <= lit, f"a floor line was damaged during {self.move}"
+            assert floors <= lit, f"a floor line was damaged during {self.move}: {sorted(floors - lit)[:6]} at {self.x},{self.y}"
             body = lit - floors
             if self.get("playing"):
                 body -= CHANGING
@@ -885,6 +885,7 @@ def test_ledge(program, labels, png):
         for _ in range(frames):
             game.skip(1)
             total += game.move == "climb"
+            check_feet()
             if not seen or seen[-1] != game.move:
                 seen.append(game.move)
             if game.move != "climb" and top - 1 < game.y <= base - 1:
@@ -907,21 +908,42 @@ def test_ledge(program, labels, png):
     def on_floor():
         return game.get("dropState") == 0 and game.y == base - 1
 
-    def wall_game(cols):
+    def wall_game(cols, top=None):
         prog = bytearray(program)
+        a = Game(program, labels).records()[-1] - 0x6000          # the wall is last
+        assert prog[a + 13] - prog[a] > BOX_HEIGHT
+        if top:
+            prog[a] = top
+            prog[a + 3:a + 5] = ((top - 1) * 16).to_bytes(2, "little")
+            # and the main floor starts after it (a floor can't cross a wall's side)
+            f = next(r for r in Game(program, labels).records()
+                     if prog[r - 0x6000:r - 0x5FFD] == bytes((150, 0, 29))) - 0x6000
+            prog[f + 1] = 12
+            prog[f + 5:f + 7] = (12 * 7 * 16).to_bytes(2, "little")
+            prog[f + 9:f + 11] = ((12 * 7 + 8) * 16).to_bytes(2, "little")
         if cols:
             first, last = cols
-            a = Game(program, labels).records()[-1] - 0x6000      # the wall is last
-            assert prog[a + 13] - prog[a] > BOX_HEIGHT
             prog[a + 1:a + 3] = first, last
             for k, v in enumerate(((first * 7 - 4) * 16, ((last + 1) * 7 + 4) * 16 - 1,
                                    (first * 7 + 8) * 16, ((last + 1) * 7 - 8) * 16)):
                 prog[a + 5 + 2 * k:a + 7 + 2 * k] = v.to_bytes(2, "little")
         return Game(prog, labels)
 
-    for cols, way in ((None, 1), ((1, 9), -1)):
-        game = wall_game(cols)
+    steps = MOVES["wallrun"]["frames"]
+    assert sum(f.get("hold", 1) for f in steps[1:4]) * 4 == 12, "WALLRUN_FRAMES in ledge.asm"
+    feet = [ep.bake(MOVES["wallrun"], f)[2] for f in steps]
+
+    def check_feet():
+        """On the wall run, his feet don't go into the wall."""
+        if game.move == "wallrun":
+            for foot in ("n_foot", "f_foot"):
+                fx = int(game.x) + feet[game.get("stepIndex")][foot][0] * way
+                assert (fx - corner) * way <= 0, f"foot at {fx} in the wall at {corner}"
+
+    for cols, way, height in ((None, 1, None), ((1, 9), -1, None), ((1, 9), -1, 46)):
+        game = wall_game(cols, height and 184 - height)
         (top, left, right, base), = game.walls()
+        tall = base - top > 42                              # LEDGE_MAX
         corner = left if way > 0 else right
         side = (corner - 4) if way > 0 else (corner + 5)     # as close as his hips get
 
@@ -930,7 +952,7 @@ def test_ledge(program, labels, png):
             stand_at(game, side - way * away, base, way < 0)
             game.hold(0, up=1)
             seen = run(game, 120, on_top)
-            if away >= 40:                  # LEDGE_RANGE
+            if away >= 40 or tall:          # LEDGE_RANGE, LEDGE_MAX
                 assert set(seen) <= {"stand", "idle", "idle2"} and on_floor(), (away, seen)
                 continue
             assert on_top() and (game.x - corner) * way > 7, (away, seen, game.x, game.y)
@@ -941,13 +963,35 @@ def test_ledge(program, labels, png):
         game.hold(0, up=1)
         assert set(run(game, 60)) <= {"stand", "idle", "idle2"} and on_floor()
 
-        # Running at it holding up, or jumping at it holding up
+        # The wall run: running at it, pressing jump anywhere in range. He
+        # hangs, then climbs when up is held
+        for away in range(16, 64, 3):
+            stand_at(game, side - way * (away + 40), base, way < 0)
+            game.hold(way, True)
+            run(game, 40, lambda: (side - game.x) * way <= away)
+            game.m.button0 = 1
+            seen = run(game, 2)
+            game.m.button0 = 0
+            seen += run(game, 60, hanging)
+            if "wallrun" not in seen:
+                assert away > 30, (away, seen)
+                continue
+            assert hanging(), (away, seen)
+            game.hold(0, up=1)
+            seen += run(game, 60, on_top)
+            assert on_top() and seen[-1] != "rjump", (away, seen)
+
+        # Running at it holding up
         for away in (30, 60, 90):
             stand_at(game, side - way * away, base, way < 0)
             game.hold(way, True, up=1)
             seen = run(game, 150, on_top)
-            assert on_top() and "climb" in seen, (away, seen, game.x, game.y)
-        for away in (40, 60):
+            ran = "wallrun" in seen or (away < 40 and not tall)    # or jumped from a standstill
+            assert on_top() and "climb" in seen and ran, (away, seen, game.x, game.y)
+        if tall:
+            print(f"room: ran up a {base - top} row wall")
+            continue
+        for away in (80, 100):
             stand_at(game, side - way * away, base, way < 0)
             game.hold(way, True)
             run(game, 6)
@@ -958,14 +1002,16 @@ def test_ledge(program, labels, png):
             seen = run(game, 100, on_top)
             assert on_top() and "rjump" in seen, (away, seen, game.x, game.y)
 
-        # Jumping at it without up: stopped by it, back on the floor
-        for away in (20, 50):
+        # Jumping at it without up, walking or from out of range: stopped by
+        # it, back on the floor
+        for away, running in ((20, False), (90, True)):
             stand_at(game, side - way * away, base, way < 0)
-            game.hold(way, True)
+            game.hold(way, running)
             run(game, 4)
             seen, _ = jump(game, 40)
             run(game, 30)
             assert "vault" not in seen and "climb" not in seen and on_floor(), seen
+            assert "wallrun" not in seen
             assert -0.1 <= (side - game.x) * way <= 30, game.x
 
         # A tap of up: he hangs there. Then down or jump lets go, up climbs
@@ -997,10 +1043,59 @@ def test_ledge(program, labels, png):
             assert "letgo" in seen and on_floor() and game.move in ("land", "stand"), seen
         sounds = {ep.SOUNDS[n - 1] for name, _, n in game.sounds if name == "climb" and n <= 7}
         assert sounds == {"hand", "step"}, sounds
+        sounds = {ep.SOUNDS[n - 1] for name, _, n in game.sounds if name == "wallrun" and n <= 7}
+        assert sounds == {"runstep", "jump"}, sounds
         game.check_speed()
     print(f"room: climbed the wall facing both ways ({total} game frames on it)")
     if png:
         save_png(png / "ledge.png", game.m.pixels(1 + game.m.page2), 560, 192, 2, 4)
+
+
+def test_drops(program, labels, png):
+    """Long drops: a crouch that lasts longer the further he fell, or a roll
+    with down held, which keeps him running."""
+    game = Game(program, labels)
+
+    def drop(x, row, way, down=False, until=None):
+        """Run off the edge: returns (lowest row, rows fallen, game frames
+        crouching, moves seen after landing)."""
+        stand_at(game, x, row, way < 0)
+        game.hold(way, True)
+        top = game.y
+        while game.get("dropState") == 0:
+            game.skip(1)
+        while game.get("dropState"):
+            top = min(top, game.y)
+            if down and game.y > 160:
+                game.hold(way, True, up=-1)
+            game.skip(1)
+        landed, seen, crouch = game.y, [], 0
+        game.hold(way, True)
+        for _ in range(60):
+            if not seen or seen[-1] != game.move:
+                seen.append(game.move)
+            crouch += game.move == "roll" and bool(game.get("crouching"))
+            if game.move == "roll" and not game.get("crouching"):
+                assert game.get("stepIndex") > 0
+            game.skip(1)
+        return landed + 1, landed - top, crouch, seen
+
+    # Crouching: 15 game frames at 20 rows, 1 more every 2 rows, at most 30
+    for x, row, way in ((200, 150, 1), (240, 150, -1), (150, 62, 1), (230, 112, -1)):
+        to, fell, crouch, seen = drop(x, row, way)
+        want = 0 if fell < 20 else min(30, 15 + int(fell - 20) // 2)
+        assert abs(crouch - want) <= 1, f"fell {fell} rows from {row} to {to}: crouched {crouch} frames, not {want}"
+        assert seen[0] == ("roll" if want else "rland") and "run" in seen, seen
+
+    # Rolling: no crouch, and he keeps running. Not into a box
+    to, fell, crouch, seen = drop(240, 150, -1, down=True)
+    assert fell > 20 and crouch == 0 and seen[:2] == ["roll", "run"], seen
+    to, fell, crouch, seen = drop(200, 150, 1, down=True)      # the box on the bottom floor
+    assert fell > 20 and crouch == 0 and "roll" not in seen, seen
+    sounds = {ep.SOUNDS[n - 1] for _, _, n in game.sounds if n > 7}
+    assert "thud" in sounds, sounds
+    game.check_speed()
+    print("room: crouched after long drops, and rolled")
 
 
 def test_room(program, labels, png):
@@ -1057,6 +1152,8 @@ def test_room(program, labels, png):
                     if "rjump" in seen and game.get("dropState") == 0:
                         break
                 runs_on = "rjump" if game.x in (32, 527) else "rland"
+                if standing_on() - row > 20:        # a long drop: he crouches
+                    runs_on = "roll"
                 assert standing_on() > row and seen[-1] == runs_on, (edge, row, seen, game.x, game.y)
 
     # Braking and turning near an edge don't take him off it
@@ -1108,6 +1205,7 @@ def test_room(program, labels, png):
     test_rope(program, labels, game, put, standing_on, png)
     game.check_speed()
     test_ledge(room_program, labels, png)
+    test_drops(room_program, labels, png)
 
     # Random play: frames() checks the picture, and he must always be in the
     # air or on a floor
@@ -1139,7 +1237,7 @@ def test_room(program, labels, png):
             if game.move == "ropeup":
                 climbs += 1
                 continue
-            if game.move == "climb":
+            if game.move in ("climb", "wallrun"):
                 ledges += 1
                 continue
             for top, left, right, base in boxes:

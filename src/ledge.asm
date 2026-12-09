@@ -7,6 +7,8 @@
 ;                   In the air, held: grab a ledge his hands reach
 ;   Up (hanging)    climb up onto the top. Held all along, he doesn't stop
 ;   Down / button 0 let go
+;   Button 0        running at a wall: run up it and grab the top (up does the
+;                   same on one he could jump to)
 ;
 ; Hanging and climbing are MOVE_CLIMB, from its Grab step: the steps' own
 ; motion takes him up and over, and hang keeps him at the Hang step until up
@@ -24,6 +26,18 @@ HANG_X          = 6             ; his hand from the root at the Grab step
 HANG_Y          = 26            ; rows from his hand on the top to the root
 CLIMB_GRAB      = 1             ; steps of MOVE_CLIMB
 CLIMB_HANG      = 2
+
+; Wall run. During Plant he moves to where his foot is on the wall, and after
+; that the steps' own sideways motion takes him to the top. Upward, he moves the
+; same amount every game frame from Plant to Grab, to where he hangs from the
+; top, however tall the wall is. Then he goes into the climb at its Grab, which
+; is the same pose
+WALLRUN_MAX     = 48            ; rows: tallest wall (it's drawn for 39)
+WALLRUN_RANGE   = 40*16         ; 12.4 distance (findBox) to start from
+WALLRUN_PLANT   = 1             ; steps. The first is the run's Contact: skip it
+WALLRUN_GRAB    = 4
+WALLRUN_FRAMES  = 12            ; game frames from Plant to Grab (testRunner checks)
+PLANT_FRAMES    = 4             ; game frames of Plant
 
 .segment "CODE"
 
@@ -193,13 +207,19 @@ left:
     lda     boxDist+1
     sbc     #>LEDGE_RANGE
     bcs     no
+    lda     #LEDGE_MAX+1        ; running: he can run up taller ones
+    cpx     #MOVE_RUN
+    bne     :+
+    lda     #WALLRUN_MAX+1
+:
+    sta     temp2ZP
     stx     tempZP
     ldx     boxFound
     jsr     wallHeight
     ldx     tempZP
     cmp     #LEDGE_MIN
     bcc     no
-    cmp     #LEDGE_MAX+1
+    cmp     temp2ZP
     bcs     no
 
     ; Glide there in 4 game frames, so he can grab it on the way up, but no
@@ -292,6 +312,245 @@ letGo:
 .endproc
 
 ;-----------------------------------------------------------------------------
+; tryWallRun
+;
+; X = the current move. If he's running at a wall close enough, with a top
+; he can reach, run up it and return carry set. Keeps X when it returns carry
+; clear
+;-----------------------------------------------------------------------------
+.proc   tryWallRun
+    cpx     #MOVE_RUN
+    jne     no
+    jsr     findBox             ; (keeps X)
+    lda     boxDist
+    cmp     #<WALLRUN_RANGE
+    lda     boxDist+1
+    sbc     #>WALLRUN_RANGE
+    jcs     no
+    txa
+    pha
+    ldx     boxFound
+    jsr     wallHeight
+    cmp     #LEDGE_MIN
+    jcc     notWall
+    cmp     #WALLRUN_MAX+1
+    jcs     notWall
+    stx     ledgeIndex
+    jsr     hangPosition
+    pla
+
+    ; Sideways: to where Plant is drawn, back from the hang by the steps'
+    ; motion, in PLANT_FRAMES game frames
+    clc
+    lda     wallrunSteps+WALLRUN_PLANT*STEP_SIZE+STEP_DX
+    adc     wallrunSteps+(WALLRUN_PLANT+1)*STEP_SIZE+STEP_DX
+    sta     tempZP
+    lda     wallrunSteps+WALLRUN_PLANT*STEP_SIZE+STEP_DX+1
+    adc     wallrunSteps+(WALLRUN_PLANT+1)*STEP_SIZE+STEP_DX+1
+    sta     temp2ZP
+    clc
+    lda     tempZP
+    adc     wallrunSteps+(WALLRUN_PLANT+2)*STEP_SIZE+STEP_DX
+    sta     tempZP
+    lda     temp2ZP
+    adc     wallrunSteps+(WALLRUN_PLANT+2)*STEP_SIZE+STEP_DX+1
+    sta     temp2ZP
+    bit     facing
+    bmi     left
+    lda     hangX               ; plant = hangX - motion - runnerX
+    sec
+    sbc     tempZP
+    tay
+    lda     hangX+1
+    sbc     temp2ZP
+    tax
+    jmp     :+
+left:
+    lda     hangX               ; or hangX + motion - runnerX
+    clc
+    adc     tempZP
+    tay
+    lda     hangX+1
+    adc     temp2ZP
+    tax
+:
+    tya
+    sec
+    sbc     runnerX
+    sta     tempZP
+    txa
+    sbc     runnerX+1
+    pha
+    eor     facing              ; already past it? Go straight there, or his
+    bpl     :+                  ; foot would be in the wall
+    sty     runnerX
+    stx     runnerX+1
+    pla
+    lda     #0
+    sta     tempZP
+    pha
+:
+    pla
+    .repeat 2
+    cmp     #$80                ; keep the sign
+    ror
+    ror     tempZP
+    .endrepeat
+    lda     tempZP
+    sta     wallSpeedX
+
+    ; Up: a twelfth of the way each game frame
+    lda     hangY
+    sec
+    sbc     runnerY
+    sta     tempZP
+    lda     hangY+1
+    sbc     runnerY+1
+    sta     temp2ZP
+    jsr     twelfth
+    sta     wallSpeedY
+
+    ldx     #MOVE_WALLRUN
+    lda     #WALLRUN_PLANT
+    jsr     joinMove
+    sec
+    rts
+notWall:
+    pla
+    tax
+no:
+    clc
+    rts
+.endproc
+.assert WALLRUN_FRAMES = 12, error, "tryWallRun divides by 12"
+.assert PLANT_FRAMES = 4, error, "tryWallRun divides by 4"
+
+; A = the signed word at tempZP / 12 (about: 1/16 + 1/64 + 1/256), as a signed
+; byte. Changes tempZP
+.proc   twelfth
+    ldy     #4
+    jsr     shift
+    lda     tempZP
+    sta     sum
+    ldy     #2
+    jsr     shift
+    lda     tempZP
+    clc
+    adc     sum
+    sta     sum
+    ldy     #2
+    jsr     shift
+    lda     tempZP
+    clc
+    adc     sum
+    rts
+
+; Arithmetic shift right Y times
+shift:
+    lda     temp2ZP
+    cmp     #$80                ; keep the sign
+    ror     temp2ZP
+    ror     tempZP
+    dey
+    bne     shift
+    rts
+
+sum:    .byte   0
+.endproc
+
+;-----------------------------------------------------------------------------
+; moveWallRun
+;
+; Every game frame: if he's in the wall run, move him toward the top, or when
+; he gets there, put him on it at the climb's Grab
+;-----------------------------------------------------------------------------
+.proc   moveWallRun
+    lda     moveIndex
+    cmp     #MOVE_WALLRUN
+    bne     done
+    lda     stepIndex
+    cmp     #WALLRUN_GRAB
+    bcs     grab
+    cmp     #WALLRUN_PLANT
+    bne     up
+
+    lda     wallSpeedX
+    ldx     #0                  ; sign extend
+    cmp     #$80
+    bcc     :+
+    dex
+:
+    clc
+    adc     runnerX
+    sta     runnerX
+    txa
+    adc     runnerX+1
+    sta     runnerX+1
+
+up:
+    lda     wallSpeedY
+    ldx     #0
+    cmp     #$80
+    bcc     :+
+    dex
+:
+    clc
+    adc     runnerY
+    sta     runnerY
+    txa
+    adc     runnerY+1
+    sta     runnerY+1
+done:
+    rts
+
+grab:
+    lda     hangX               ; exactly
+    sta     runnerX
+    lda     hangX+1
+    sta     runnerX+1
+    lda     hangY
+    sta     runnerY
+    lda     hangY+1
+    sta     runnerY+1
+    lda     #0
+    sta     ledgeJump
+    ldx     #MOVE_CLIMB
+    lda     #CLIMB_GRAB
+    jmp     joinMove            ; tail call
+.endproc
+
+;-----------------------------------------------------------------------------
+; wallRunStep
+;
+; The end of a wall run step: move by its dx (but not dy: moveWallRun does
+; that), then on to the next
+;-----------------------------------------------------------------------------
+.proc   wallRunStep
+    ldy     #STEP_DX
+    bit     facing
+    bmi     left
+    clc
+    lda     (stepPtr),y
+    adc     runnerX
+    sta     runnerX
+    iny
+    lda     (stepPtr),y
+    adc     runnerX+1
+    sta     runnerX+1
+    jmp     animate::nextStep   ; tail call
+left:
+    sec
+    lda     runnerX
+    sbc     (stepPtr),y
+    sta     runnerX
+    iny
+    lda     runnerX+1
+    sbc     (stepPtr),y
+    sta     runnerX+1
+    jmp     animate::nextStep   ; tail call
+.endproc
+
+;-----------------------------------------------------------------------------
 ; Variables
 ;-----------------------------------------------------------------------------
 
@@ -300,3 +559,5 @@ ledgeJump:      .byte   0               ; bit 7: jumped at a wall, so grab it
 ledgeGlide:     .byte   0               ; airSpeed for that jump
 hangX:          .word   0               ; hangPosition
 hangY:          .word   0
+wallSpeedX:     .byte   0               ; 1/16 pixels and rows a game frame, signed
+wallSpeedY:     .byte   0

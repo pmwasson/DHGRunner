@@ -421,10 +421,17 @@ quitParams:
     rts                         ; hanging still, or let go
 notHanging:
     jsr     moveVault
+    jsr     moveWallRun
 :
     bit     dropState
-    bpl     :+
+    bpl     onFloor
     jsr     fall
+    jmp     :+
+onFloor:
+    lda     runnerY             ; where a fall would start from
+    sta     fallTop
+    lda     runnerY+1
+    sta     fallTop+1
 :
     dec     poseTimer
     beq     :+
@@ -437,6 +444,13 @@ notHanging:
     bpl     :+
     cpx     #MOVE_JUMP          ; still on the floor: the end of the crouch
     jeq     takeOff
+    cpx     #MOVE_ROLL          ; the crouch after a long drop is over?
+    bne     notCrouching
+    bit     crouching
+    jmi     endCrouch
+notCrouching:
+    cpx     #MOVE_WALLRUN       ; moveWallRun is moving him, apart from
+    jeq     wallRunStep         ; the steps' sideways motion
     jsr     inVaultDive
     bcc     moveDown            ; moveVault is moving him forward
     bcs     move                ; always
@@ -683,6 +697,16 @@ done:
 ; fallSpeed (negative on the way up), and land on any floor he reaches
 ;-----------------------------------------------------------------------------
 .proc   fall
+    lda     runnerY             ; highest point since leaving the floor
+    cmp     fallTop
+    lda     runnerY+1
+    sbc     fallTop+1
+    bcs     :+
+    lda     runnerY
+    sta     fallTop
+    lda     runnerY+1
+    sta     fallTop+1
+:
     lda     runnerX
     sta     prevX
     lda     runnerX+1

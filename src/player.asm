@@ -5,8 +5,8 @@
 ;
 ;   Left / right    run (joystick or arrow keys)
 ;   Button 1        held: walk (or closed-apple)
-;   Button 0        jump (or open-apple): straight up, forward from a run, or
-;                   vault when heading for a box
+;   Button 0        jump (or open-apple): straight up, forward from a run,
+;                   vault when heading for a box, or run up a wall
 ;   Up / down       grab a rope (see rope.asm), or a ledge (ledge.asm)
 ;
 ; A move can be interrupted during a step with STEP_EXIT (chooseMove), and
@@ -52,6 +52,14 @@ VAULT_TAKEOFF   = 1             ; steps. The first is the run's Contact: skip it
 VAULT_PLANT     = 3
 VAULT_FRAMES    = 8             ; game frames before VAULT_PLANT
 RUN_AFTER_VAULT = 2             ; it ends on the run's Down
+
+; Landing from a long drop: crouch for a while, or roll (down held) and run on
+LONG_DROP       = 20*16         ; 12.4: from the highest point
+CROUCH_FRAMES   = 15            ; game frames, at LONG_DROP,
+CROUCH_MAX      = 30            ; up to this, one more for every 2 rows further
+ROLL_IMPACT     = 1             ; step: the first is still in the air
+ROLL_ROOM       = 64*16         ; 12.4: clear floor it needs (it goes 57 pixels):
+                                ; without it, he lands as from a short drop
 
 LATE_JUMP       = 4             ; game frames he can still jump after running off
 JUMP_BUFFER     = 8             ; game frames a press is remembered for
@@ -376,8 +384,9 @@ sameStep:
 ;-----------------------------------------------------------------------------
 ; startJump
 ;
-; X = the current move. Heading for a box: vault it. Running: take off right
-; away. Otherwise crouch first, then animate calls takeOff
+; X = the current move. Heading for a box: vault it. Running at a wall: run up
+; it. Running: take off right away. Otherwise crouch first, then animate calls
+; takeOff
 ;-----------------------------------------------------------------------------
 .proc   startJump
     lda     #0
@@ -388,6 +397,9 @@ sameStep:
     bmi     :+                  ; a late jump
     jsr     checkVault          ; (keeps X)
     bcs     startVault
+    jsr     tryWallRun          ; (keeps X if not)
+    bcc     :+
+    rts
 :
     cpx     #MOVE_RUN
     beq     running
@@ -563,6 +575,69 @@ done:
     lda     #DROP_NONE
     sta     dropState
     sta     ledgeJump
+    sta     crouching
+
+    ; How far? (A = rows past LONG_DROP)
+    lda     runnerY
+    sec
+    sbc     fallTop
+    sta     tempZP
+    lda     runnerY+1
+    sbc     fallTop+1
+    sta     temp2ZP
+    lda     tempZP
+    sec
+    sbc     #<LONG_DROP
+    sta     tempZP
+    lda     temp2ZP
+    sbc     #>LONG_DROP
+    bcc     short
+    .repeat 4
+    lsr
+    ror     tempZP
+    .endrepeat
+    lda     tempZP
+
+    ; Long: roll with down held, or crouch
+    pha
+    lda     inputState
+    and     #INPUT_DOWN
+    beq     crouch
+    jsr     rollRoom
+    bcc     noRoom
+    pla
+    jmp     roll
+crouch:
+    pla
+    lsr                         ; one game frame for every 2 rows
+    clc
+    adc     #CROUCH_FRAMES
+    bcs     :+
+    cmp     #CROUCH_MAX
+    bcc     :++
+:
+    lda     #CROUCH_MAX
+:
+    pha
+    lda     #$80
+    sta     crouching
+    ldx     #MOVE_ROLL
+    lda     #ROLL_IMPACT
+    jsr     joinMove
+    pla
+    sta     poseTimer
+    ldx     #SND_THUD
+    jmp     playSound           ; tail call
+roll:
+    ldx     #MOVE_ROLL
+    lda     #ROLL_IMPACT
+    jsr     joinMove
+    ldx     #SND_LAND
+    jmp     playSound           ; tail call
+noRoom:
+    pla
+
+short:
     ldx     #MOVE_LAND
     lda     airSpeed
     beq     change
@@ -578,6 +653,60 @@ stop:
     ldx     #MOVE_RJUMP
     lda     #RJUMP_LAND
     jmp     joinMove
+.endproc
+
+;-----------------------------------------------------------------------------
+; rollRoom
+;
+; Carry set if there's ROLL_ROOM of clear floor in front of him: no box and
+; no edge
+;-----------------------------------------------------------------------------
+.proc   rollRoom
+    jsr     findBox
+    lda     boxDist
+    cmp     #<ROLL_ROOM
+    lda     boxDist+1
+    sbc     #>ROLL_ROOM
+    bcc     done
+    ldy     floorIndex
+    bit     facing
+    bmi     left
+    lda     floors+FLOOR_WALKRIGHT,y
+    sec
+    sbc     runnerX
+    tax
+    lda     floors+FLOOR_WALKRIGHT+1,y
+    sbc     runnerX+1
+    jmp     compare
+left:
+    lda     runnerX
+    sec
+    sbc     floors+FLOOR_WALKLEFT,y
+    tax
+    lda     runnerX+1
+    sbc     floors+FLOOR_WALKLEFT+1,y
+compare:
+    bmi     no
+    cpx     #<ROLL_ROOM
+    sbc     #>ROLL_ROOM
+done:
+    rts
+no:
+    clc
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; endCrouch
+;
+; The crouch after a long drop is over: stand up
+;-----------------------------------------------------------------------------
+.proc   endCrouch
+    lda     #0
+    sta     crouching
+    ldx     #MOVE_LAND
+    lda     #1                  ; its Stand
+    jmp     joinMove            ; tail call
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -601,6 +730,8 @@ stop:
     cpx     #MOVE_RLAND
     beq     runOn
     cpx     #MOVE_VAULT
+    beq     vaulted
+    cpx     #MOVE_ROLL          ; it ends on the run's Down too
     beq     vaulted
     cpx     #MOVE_CLIMB
     jeq     climbed
@@ -702,4 +833,6 @@ jumpBuffer:     .byte   0               ; game frames left to use a press
 vaultSpeed:     .byte   0               ; 1/16 pixels a game frame, signed
 lateJump:       .byte   0               ; game frames left to jump after running off
 idleCount:      .byte   0
+crouching:      .byte   0               ; bit 7: after a long drop (MOVE_ROLL)
+fallTop:        .word   0               ; highest point (12.4) since leaving the floor
 randomSeed:     .byte   $a5

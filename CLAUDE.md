@@ -29,7 +29,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 - `src/player.asm` is playing: joystick and keyboard, and which move comes next.
 - `src/sound.asm` is the sound effects.
 - `src/rope.asm` is hanging ropes: grabbing, climbing, sliding and leaping off.
-- `src/ledge.asm` is ledges (the top corners of walls): grabbing, hanging, letting go and climbing up.
+- `src/ledge.asm` is ledges (the top corners of walls): grabbing, hanging, letting go, climbing up, and the wall run.
 - `src/course.asm` is the course: the start plate, the timer bar and the exit.
 - `src/room.asm` is the test room: the list of floors, boxes and walls, drawing them, landing, edges and collisions.
 - `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
@@ -102,7 +102,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 | climb | Ledge grab and climb | 7 | Reach, grab, hang (hold 3), pull up, mantle, crouch, stand |
 | mantle | Short-wall mantle | 6 | Wall about 13 rows: hands on top, knee up, no hang |
 | wallrun | Wall run | 5 | Two steps up a tall wall; last frame = climb's Grab, so it chains into Hang |
-| slide | Slide | 6 | Under an overhang with about 11 rows of clearance |
+| slide | Slide | 6 | Under an overhang with about 11 rows of clearance. **Dropped from the plan** (the user's choice): no overhangs or ceiling collisions, and down stays simple. Only in the viewer |
 | roll | Landing roll | 8 | Drop, absorb, forward roll (one tucked pose rotated), come up running |
 | rope | Rope traverse | 6 | Hand over hand on a horizontal rope over a pit: both hands, let go, swing and reach, then mirror |
 | ropeup | Rope climb | 4 | Straight up a hanging rope; knees clamp on reach, legs push on pull |
@@ -176,10 +176,10 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 
 - **Built:** left/right runs, with **button 1 held = careful walk** (the user tried it the other way round and changed it:
   he mostly runs, and run + jump should be easy). Also closed-apple, and the arrow keys work without a joystick. Running the other way triggers the turnaround; from a walk or stand it's the pivot.
-- Button 0 (or open-apple): jump. **Built:** standing or walking = standing jump, running = running jump, box ahead = kong vault. Not yet: wall ahead = wall run.
+- Button 0 (or open-apple): jump. **Built:** standing or walking = standing jump, running = running jump, box ahead = kong vault, wall ahead (running) = wall run.
 - Up/down (joystick or arrow keys): **built** for hanging ropes and ledges, see Ropes and Ledges. Still to come:
-- Up: the short mantle for low walls, and the wall run for tall ones.
-- Down: slide while running; drop from a ledge or rope; held on landing = roll.
+- Up: the short mantle for low walls.
+- Down: drop from a ledge or rope; held on landing = roll. **No slide** (the user dropped it: no overhangs, and fewer jobs for down).
 - Let go: **built**, a run brakes first. After about 3 s he goes to Idle 1 or 2 at random, with a random pause first.
 
 ### Reading the joystick cheaply
@@ -209,7 +209,7 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - Sounds start with a step: `"sound": "skid"` on a frame in the pose data (and the preview). To add one: a name in `SOUNDS`
   in `exportPoses.py` and a column in the tables in `sound.asm`, in the same order. At most 7 can be started by steps;
   code can call `playSound` with any.
-- So far: step, runstep, skid (stop and turnaround), land, jump, hand (hands on something solid), rope (steps can start only these 7), and open, slam, dum1, dum2 (code only), and tunes (`playTune`): win. The user likes the first four as they are: don't retune them.
+- So far: step, runstep, skid (stop and turnaround), land, jump, hand (hands on something solid), rope (steps can start only these 7), and open, slam, dum1, dum2, thud (code only), and tunes (`playTune`): win. The user likes the first four as they are: don't retune them.
 - **Add sounds along with each new sequence** (the user asked for this).
 
 ## Jumping
@@ -232,7 +232,8 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   mustn't be where he could jump up into one from below.
 - A wall (`Wall top, base, left, right`) is the same but taller and walkable on top. Only boxes (6 rows) can be vaulted.
   Walls go after any floor that runs along their top, so he stands on that floor, not the wall. The first one (34 rows,
-  at the bottom right) replaced the two steps there (the user's choice).
+  at the bottom right) replaced the two steps there (the user's choice). A floor mustn't cross a wall's side: the side is
+  drawn a byte at a time and would cut it.
 - He is on a floor while his hips are between its ends. Running goes off the edge (`runOff`). Every other move stops
   `WALK_MARGIN` before it (`checkEdges`), so braking and turning near an edge are safe too.
 
@@ -255,6 +256,11 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - He waits at Hang until up is held; held all along he climbs straight up. Down or jump lets go (`letgo`, `GRAB_DELAY`
   as with ropes). The steps' own motion takes him up and over; `climbed` stands him on the floor along the top.
 - Sounds: hand on Grab, step on Crouch.
+- **Wall run:** jump while running at a wall within `WALLRUN_RANGE` (or up while running at one), up to `WALLRUN_MAX` (48)
+  rows tall, so it reaches walls the jump can't (over 42). During Plant he moves to where Plant is drawn (straight there if
+  he's already past it, so his foot never goes into the wall), then the steps' own dx; upward he moves evenly from Plant to
+  Grab (`WALLRUN_FRAMES`, 12 game frames) to the hang, stretched or squashed for the wall's height. At Grab he goes into
+  the climb, so he hangs until up is held. Sounds: runstep on Plant and Step up, jump on Push.
 
 ### Ropes
 
@@ -271,12 +277,16 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - Gravity moves him, not the animation: the fall frames have no motion of their own. `fall` in `game.asm` adds
   `GRAVITY` to the speed each game frame, up to `MAX_FALL`.
 - Every fall uses the same `fall` loop; only the way in differs. Rope or ledge: `letgo`. Running off an edge: the running
-  jump's Leg cycle, keeping his speed. Jumps: the jump's Fall or the running jump's Reach. Sliding off: Apex tuck.
-- Landings: `land` for a short drop, the running jump's Land when moving forward, the roll with down held.
+  jump's Leg cycle, keeping his speed. Jumps: the jump's Fall or the running jump's Reach.
+- Landings: `land` for a short drop, the running jump's Land when moving forward.
+- **Long drops (built):** more than `LONG_DROP` (20 rows, from the highest point, `fallTop`) and he holds the roll's Impact
+  crouch: 15 game frames, one more for every 2 rows further, at most 30 (the user agreed these numbers), with a thud.
+  With down held as he lands he rolls instead, losing no time and running on, but only with `ROLL_ROOM` (64 pixels) of clear
+  floor ahead; without it he lands as from a short drop (no penalty). Down does nothing else on landing.
 - **The careful walk stops at edges** instead of falling. Down at the edge could lower him into the ledge hang
   (the climb backwards), and down again lets go. An edge wobble is a possible extra.
-- Built so far: the rope drop in the viewer, running off edges, and the walk stopping at them. Not yet: the long-drop crouch,
-  the roll and lowering himself from an edge (they need joystick up/down).
+- Built: running off edges, the walk stopping at them, letting go of ropes and ledges, and the long-drop crouch and roll.
+  Not yet: lowering himself from an edge.
 
 ## Course (the user's idea)
 
@@ -288,7 +298,7 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - The test room is **the first level** (the user's layout): start bottom left, plate on the bottom floor, up the rope in the
   pit, over the box, up the steps, along the top floor, over its box, catch the tall rope in the gap, climb, leap to the
   exit on the high floor at the left. `course.asm` constants: one plate, one exit, `COURSE_TIME` = 30 s. The scripted run in
-  `testRunner.py course` takes 14.6 s. Later levels: several plates to press in order (the next one drawn solid was
+  `testRunner.py course` takes 15.1 s. Later levels: several plates to press in order (the next one drawn solid was
   Claude's suggestion).
 - Things that change are drawn in the saved scenery at once and on each page (`pageDirty`) between erasing and drawing
   him. He can't reach the top rows, so the bar is only drawn on the pages (`drawBar`, in the second half of the frame).
@@ -310,7 +320,7 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 ## Next steps
 
-1. Overhangs in the room, and the moves for walls and overhangs still to do (mantle, wall run, slide), lowering himself
+1. The mantle for low walls, lowering himself
    from an edge into the hang (the climb backward), the rope traverse,
    and HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s.
 2. Bake endpoints from angles and bone lengths at level start.
