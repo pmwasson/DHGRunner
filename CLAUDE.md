@@ -19,7 +19,8 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `src/game.asm` is the main program (currently the drawing test: left/right arrows = previous/next move,
-  Space = in place / moving for looping moves, down arrow on the rope traverse = let go and fall, Esc = quit).
+  Space = in place / moving for looping moves, F = face the other way,
+  down arrow on the rope traverse = let go and fall, Esc = quit).
 - `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
 - `disk/` has the blank ProDOS template (volume `/DHGRUNNER`) and the built `dhgrunner.dsk`. `build/` is not in git.
 
@@ -124,6 +125,9 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
   **Step** (6 bytes, a list per move): pose number, dx, dy, duration, and the exit flag (bit 7 of the duration).
   Bit 7 of the pose number swaps the near and far limbs, which only changes which side is dithered, so the second
   half of the run and walk is free. The exporter finds exact matches itself; make poses match in the pose data.
+- Facing left (`facing` = $FF): `prepareFrame` negates each x offset with an EOR, and the + 1 goes into `anchorMod` once.
+  `animate` subtracts dx instead of adding it. The turnaround's last frames are already stored facing the other way,
+  so `facing` flips when the move **ends**, not partway through.
 - Total: 69 poses and 102 steps, about 2.5K. At most 85 poses (`findPose` multiplies by 27 with a byte for pose * 3).
 - As built, the exporter writes finished endpoints; baking from angles at level start is not done yet.
 - The root (anchor) is x at the hip, y on the floor. When a hand or foot stays put between two frames, dx/dy
@@ -198,7 +202,7 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 ## Next steps
 
-1. Facing left (subtract x offsets) and clipping or keeping him off the screen edges.
+1. Keep him off the screen edges, or clip (there is no clipping: drawing past an edge corrupts other rows).
 2. Test room: joystick reading, obstacles, move state machine with exit frames (`STEP_EXIT` exists but no step sets it),
    falls from edges, and HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s.
 3. Bake endpoints from angles and bone lengths at level start.

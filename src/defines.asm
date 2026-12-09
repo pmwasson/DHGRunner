@@ -47,6 +47,7 @@ tempZP          :=  $75
 temp2ZP         :=  $76
 lineTop         :=  $77     ; joint the line starts from
 ditherNear      :=  $78     ; bit 7 set: dither the near bones (sides swapped)
+flipX           :=  $79     ; EOR for x offsets: facing
 
 ; Joints (JOINT_COUNT bytes each, 11)
 jointX          :=  $80     ; signed offset from the root
@@ -88,3 +89,5 @@ KEY_DOWN        = $8A       ; CTRL_J
 KEY_RIGHT       = $95       ; CTRL_U
 KEY_ESC         = $9B
 KEY_SPACE       = $A0
+KEY_F           = $C6
+KEY_F_LOWER     = $E6

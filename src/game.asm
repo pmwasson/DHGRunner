@@ -7,6 +7,7 @@
 ;   Left    previous move
 ;   Right   next move
 ;   Space   in place / moving (looping moves; one-shot moves always move)
+;   F       face the other way
 ;   Down    rope traverse: let go, fall to the lower line, then start again
 ;   Esc     quit to ProDOS
 ;-----------------------------------------------------------------------------
@@ -27,12 +28,17 @@ GROUND_ROW      = FLOOR_ROW+1   ; the line below them
 LOWER_FLOOR     = 179           ; where he lands after letting go of the rope
 LOWER_ROW       = LOWER_FLOOR+1 ; the line below that
 START_X         = 280
-LEFT_X          = 40            ; moving: wrap from RIGHT_X to here
-RIGHT_X         = 512           ; (multiple of 16: only the high byte is tested)
+LEFT_X          = 32            ; moving: past one of these, wrap to the other
+RIGHT_X         = 512           ; side (multiples of 16: only the high byte is
+                                ; tested)
 TOP_ROW         = 48            ; climbing: back to the start above this (same)
 
 GRAVITY         = 4             ; added to fallSpeed each game frame (1/16 rows)
 MAX_FALL        = 8*16          ; fastest fall, 8 rows a game frame
+
+; facing: also the EOR to negate an x offset (then add 1)
+FACE_RIGHT      = 0
+FACE_LEFT       = $FF
 
 ; dropState: letting go of the rope
 DROP_NONE       = 0
@@ -185,12 +191,22 @@ message:
     beq     next
     cmp     #KEY_DOWN
     beq     letGo
+    cmp     #KEY_F
+    beq     turnAround
+    cmp     #KEY_F_LOWER
+    beq     turnAround
     cmp     #KEY_SPACE
     bne     done
     lda     moving
     eor     #$80
     sta     moving
 done:
+    rts
+
+turnAround:
+    lda     facing
+    eor     #FACE_LEFT
+    sta     facing
     rts
 
 letGo:
@@ -306,7 +322,10 @@ quitParams:
 ; Count down the step's time, then move by its root motion and go to the
 ; next step. At the end a looping move carries on from where it is and a
 ; one-shot move restarts. Letting go of the rope goes let go -> fall (until
-; he reaches the floor) -> land -> back on the rope
+; he reaches the floor) -> land -> back on the rope.
+;
+; Moves are stored facing right: facing left moves the other way. The
+; turnaround ends facing the way it wasn't, so it flips facing when it's done
 ;-----------------------------------------------------------------------------
 .proc   animate
     bit     dropState
@@ -324,6 +343,9 @@ quitParams:
     bpl     nextStep
 move:
     ldy     #STEP_DX
+    bit     facing
+    bmi     moveLeft
+
     clc
     lda     (stepPtr),y
     adc     runnerX
@@ -332,6 +354,31 @@ move:
     lda     (stepPtr),y
     adc     runnerX+1
     sta     runnerX+1
+    cmp     #>(RIGHT_X*16)      ; past the right side?
+    bcc     moveY
+    lda     #<(LEFT_X*16)
+    sta     runnerX
+    lda     #>(LEFT_X*16)
+    sta     runnerX+1
+    bne     moveY               ; always
+
+moveLeft:
+    sec
+    lda     runnerX
+    sbc     (stepPtr),y
+    sta     runnerX
+    iny
+    lda     runnerX+1
+    sbc     (stepPtr),y
+    sta     runnerX+1
+    cmp     #>(LEFT_X*16)       ; past the left side?
+    bcs     moveY
+    lda     #<(RIGHT_X*16-1)
+    sta     runnerX
+    lda     #>(RIGHT_X*16-1)
+    sta     runnerX+1
+
+moveY:
     iny                         ; STEP_DY
     clc
     lda     (stepPtr),y
@@ -342,14 +389,6 @@ move:
     adc     runnerY+1
     sta     runnerY+1
 
-    lda     runnerX+1           ; past the right side?
-    cmp     #>(RIGHT_X*16)
-    bcc     :+
-    lda     #<(LEFT_X*16)
-    sta     runnerX
-    lda     #>(LEFT_X*16)
-    sta     runnerX+1
-:
     lda     runnerY+1           ; climbed near the top?
     cmp     #>(TOP_ROW*16)
     bcc     restart
@@ -365,9 +404,16 @@ nextStep:
     lda     dropState
     bmi     falling
     bne     landed
+    cpx     #MOVE_TURN
+    beq     turned
     lda     moveLoops,x
     bpl     restart
     jmp     changeMove          ; loop
+turned:
+    lda     facing              ; and turn back again from where he is
+    eor     #FACE_LEFT
+    sta     facing
+    jmp     changeMove
 falling:
     ldx     #MOVE_FALL          ; after letting go, and again until he lands
     jmp     changeMove
@@ -488,7 +534,11 @@ done:
 ;
 ; Work out where everything in the pose at posePtr goes on page drawPage,
 ; with the root at runnerX, runnerY: joints and head in zero page for
-; drawRunner, and the box to erase next time this page is drawn
+; drawRunner, and the box to erase next time this page is drawn.
+;
+; Facing left negates every x offset: EOR #$FF, and the + 1 goes into
+; anchorMod once. (jointX is left without it: only differences are used.)
+; The head is symmetric about its joint
 ;-----------------------------------------------------------------------------
 .proc   prepareFrame
 
@@ -551,8 +601,10 @@ divide:
     clc
     adc     byteDiv14,y
     sta     anchorCol
+    lda     facing
+    sta     flipX
+    cmp     #FACE_LEFT          ; carry = the + 1 for negating
     lda     byteMod14,y
-    clc
     adc     #DIV_BIAS
     sta     anchorMod
 
@@ -562,6 +614,7 @@ jointLoop:
     txa
     tay
     lda     (posePtr),y         ; POSE_X
+    eor     flipX
     sta     jointX,x
     jsr     columnOf
     sta     jointCol,x
@@ -619,12 +672,20 @@ jointLoop:
     sta     pageRows,x
     inc     pageRows,x
 
-    ldy     #POSE_LEFT
+    lda     flipX               ; facing left, the sides change places
+    and     #1
+    eor     #POSE_LEFT          ; POSE_LEFT or POSE_RIGHT
+    pha
+    tay
     lda     (posePtr),y
+    eor     flipX
     jsr     columnOf
     sta     temp2ZP
-    ldy     #POSE_RIGHT
+    pla
+    eor     #1                  ; the other one
+    tay
     lda     (posePtr),y
+    eor     flipX
     jsr     columnOf
     sec
     sbc     temp2ZP
@@ -643,7 +704,7 @@ jointLoop:
     sta     pagePtrHi,x
     rts
 
-; A = x offset from the root: returns A = byte column, Y = index for
+; A = x offset from the root (EOR flipX done): returns A = byte column, Y = index for
 ; byteMod14. Keeps X
 columnOf:
     clc
@@ -855,6 +916,7 @@ runnerY:        .word   FLOOR_ROW*16    ; 12.4
 moveIndex:      .byte   0               ; MOVE_*
 stepIndex:      .byte   0
 poseTimer:      .byte   0               ; game frames left
+facing:         .byte   FACE_RIGHT
 moving:         .byte   0               ; bit 7
 dropState:      .byte   DROP_NONE
 fallSpeed:      .byte   0               ; 1/16 rows a game frame
@@ -894,6 +956,7 @@ rowHi:
     .endrepeat
 
 .include "poseData.asm"
+.assert POSE_RIGHT = (POSE_LEFT ^ 1), error, "prepareFrame swaps them with EOR #1"
 
 ;-----------------------------------------------------------------------------
 ; Mirrored drawing code
