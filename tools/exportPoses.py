@@ -34,7 +34,7 @@ import math
 
 from skeleton import B, DATA, XS, solve
 
-# The neck joint isn't exported: the neck line runs from shoulder to head centre
+# The neck joint isn't exported: the neck line runs from shoulder to head center
 JOINTS = ("hip", "shoulder", "head",
           "n_knee", "n_foot", "n_elbow", "n_hand",
           "f_knee", "f_foot", "f_elbow", "f_hand")
@@ -50,7 +50,9 @@ STEP_SWAP = 0x80        # step: pose with near and far limbs swapped
 STEP_EXIT = 0x80        # step: can be interrupted ("exit" in the pose data)
 STEP_TICKS = 0x0F       # step: duration
 STEP_SOUND = 0x70       # step: sound
-SOUNDS = ("step", "runstep", "skid", "land", "jump", "hand", "rope")    # 1.. (up to 7), in sound.asm's order
+# 1.., in sound.asm's order. Steps can only start the first 7
+SOUNDS = ("step", "runstep", "skid", "land", "jump", "hand", "rope",
+          "open", "slam", "dum1", "dum2")
 MAX_POSES = 85          # setPose works out pose * 3 in a byte
 
 
@@ -107,7 +109,7 @@ def bake(anim, frame):
     for name in JOINTS:
         x, y = joints[name]
         oy = y - root_y
-        # The head is 4 rows, so its centre is between two rows: round down
+        # The head is 4 rows, so its center is between two rows: round down
         offsets[name] = (rnd((x - root_x) * XS),
                          math.floor(oy) if name == "head" else rnd(oy))
     world = {k: (x + tx, y + ty) for k, (x, y) in joints.items()}
@@ -193,6 +195,7 @@ def build():
             hold = frame.get("hold", 1)
             assert 0 < hold <= STEP_TICKS, f"{where}: hold {hold}"
             sound = SOUNDS.index(frame["sound"]) + 1 if "sound" in frame else 0
+            assert sound <= STEP_SOUND >> 4, f"{where}: steps can't start {frame['sound']}"
             out = [number | flag]
             for v in move:
                 out += [v & 0xFF, (v >> 8) & 0xFF]
@@ -240,7 +243,7 @@ def main():
             data(record)
             print(f"    ; {frame['name']}")
 
-    # One entry per move. moveLoops: $80 = travelling loop, 0 = one-shot
+    # One entry per move. moveLoops: $80 = traveling loop, 0 = one-shot
     moves = DATA["animations"]
     print(f"\nMOVE_COUNT = {len(moves)}")
     for i, name in enumerate(moves):

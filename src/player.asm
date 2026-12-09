@@ -13,7 +13,7 @@
 ; moveEnded picks what follows when one runs out.
 ;-----------------------------------------------------------------------------
 
-ROOM_X          = 100           ; where he starts
+ROOM_X          = 40            ; where he starts, on the bottom floor
 MIN_X           = 32            ; as close to the sides as he can get (there is
 MAX_X           = 527           ; no clipping)
 
@@ -69,7 +69,7 @@ DIR_BACK        = 2
 ;-----------------------------------------------------------------------------
 ; startPlaying
 ;
-; Stand on the first floor of the room
+; Stand at the start of the course, with the timer off and the exit shut
 ;-----------------------------------------------------------------------------
 .proc   startPlaying
     lda     #0
@@ -79,6 +79,8 @@ DIR_BACK        = 2
     sta     jumpBuffer
     sta     lateJump
     sta     grabDelay
+    sta     facing              ; FACE_RIGHT
+    jsr     resetCourse
     ldx     #MOVE_STAND
     jsr     startMove
     lda     #<(ROOM_X*16)
@@ -328,8 +330,11 @@ sameStep:
     tax
     lda     stepIndex
     jsr     joinMove
+    bit     soundImportant
+    bmi     :+
     lda     #0
     sta     soundTicks
+:
     rts
 .endproc
 
@@ -399,7 +404,7 @@ running:
 ;-----------------------------------------------------------------------------
 ; checkVault
 ;
-; Carry set if he's running or being pushed towards a box and it's close
+; Carry set if he's running or being pushed toward a box and it's close
 ; enough to vault, with boxDist set. X = the current move. Keeps X
 ;-----------------------------------------------------------------------------
 .proc   checkVault

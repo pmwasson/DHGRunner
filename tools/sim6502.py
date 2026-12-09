@@ -37,7 +37,7 @@ T[0x20]=("jsr","abs",6,False); T[0x4C]=("jmp","abs",3,False)
 
 
 class Machine:
-    """A IIe with the program loaded at $6000 and the joystick centred."""
+    """A IIe with the program loaded at $6000 and the joystick centered."""
 
     def __init__(s, program, paddle=128):
         s.main = bytearray([0xBB]) * 65536       # not an opcode

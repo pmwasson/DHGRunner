@@ -8,7 +8,8 @@ Exports the poses and assembles src/game.asm into build/test.*, then checks:
           and letting go of the rope
   play    walking, running, turning, stopping, idling and jumping, with the
           joystick and then with the keyboard, on one long floor
-  room    the test room: edges, the pit, the way up, and random play
+  room    the test room: edges, the pit, the way up, boxes, ropes, and random play
+  course  the plate, timer, exit and Space, and running the whole course
 
 Usage, from anywhere:
     python3 tools/testRunner.py                 # everything (about 2 minutes)
@@ -33,6 +34,14 @@ MOVES = ep.DATA["animations"]
 NAMES = list(MOVES)
 FLOOR_SIZE = 14
 VIEWER_FLOORS = 2
+PLATE_ROW, PLATE_X, EXIT_ROW, EXIT_X, EXIT_HEIGHT = 184, 126, 62, 56, 28    # course.asm
+COURSE_FRAMES = 30 * 30
+START = (40, 183)
+# Where things change: checked by test_course, ignored by the others
+CHANGING = ({(x, y) for x in range(560) for y in range(3)} |
+            {(x, y) for x in range(PLATE_X, PLATE_X + 14) for y in (PLATE_ROW - 2, PLATE_ROW - 1)} |
+            {(x, y) for x in range(EXIT_X, EXIT_X + 21)
+             for y in range(EXIT_ROW - EXIT_HEIGHT, EXIT_ROW)})
 POSE_TICKS, RUN_TICKS = 4, 3
 KEY_LEFT, KEY_TAB, KEY_DOWN, KEY_UP, KEY_RIGHT, KEY_ESC, KEY_SPACE, KEY_F = (
     0x88, 0x89, 0x8A, 0x8B, 0x95, 0x9B, 0xA0, 0xC6)
@@ -246,6 +255,8 @@ class Game:
         for _ in range(n):
             flips = len(m.flips)
             while len(m.flips) == flips:
+                if self.pc == self.labels["playTune"]:
+                    self.sounds.append((self.move, self.get("stepIndex"), 99 + m.a))
                 if self.pc == self.labels["playSound"]:
                     self.sounds.append((self.move, self.get("stepIndex"), m.x))
                 self.pc = m.step(self.pc)
@@ -256,6 +267,11 @@ class Game:
             floors = self.floor_pixels()
             assert floors <= lit, f"a floor line was damaged during {self.move}"
             body = lit - floors
+            if self.get("playing"):
+                body -= CHANGING
+                if not body:            # all of him is in the doorway
+                    yield body
+                    continue
             xs, ys = [x for x, _ in body], [y for _, y in body]
             assert max(xs) - min(xs) < 62 and max(ys) - min(ys) < 40, \
                 f"more than one figure during {self.move}"
@@ -369,6 +385,8 @@ def check_sounds(game):
         game.hold(direction, run)
         game.skip(frames)
     for name, step, sound in game.sounds:
+        if sound > 7:                   # not from a step
+            continue
         assert ep.SOUNDS[sound - 1] == MOVES[name]["frames"][step].get("sound"), (name, step, sound)
     started = {name for name, _, _ in game.sounds}
     assert started == {"walk", "run", "turn", "stop"}, f"sounds only from {started}"
@@ -606,7 +624,7 @@ def test_vault(game, put, standing_on, png):
                         game.skip(1)
                         assert (stop - game.x) * way >= -0.1,                             f"went into a box at {game.x},{game.y} facing {way}"
                     assert standing_on() == base
-    sounds = {ep.SOUNDS[n - 1] for name, _, n in game.sounds if name == "vault"}
+    sounds = {ep.SOUNDS[n - 1] for name, _, n in game.sounds if name == "vault" and n <= 7}
     assert sounds == {"runstep", "hand", "land"}, sounds
     print(f"room: vaulted {len(boxes)} boxes both ways")
     if png:
@@ -746,12 +764,16 @@ def test_rope(program, labels, game, put, standing_on, png):
 
     # Catch it in the air with running jumps, holding up or down
     caught = {1: 0, -1: 0}
-    for way, start, row in ((1, x1 - 80, 112), (-1, x1 + 60, 112), (1, x1 - 80, 150)):
+    for way, start, row in ((1, x1 - 80, 112), (-1, x1 + 60, 112), (1, x1 - 40, 150)):
         for away, up in ((a, u) for a in range(20, 46, 3) for u in (1, -1)):
             put(start, row, way < 0)
             game.hold(way, True)
-            while (x1 - game.x) * way > away:
+            for _ in range(200):
+                if (x1 - game.x) * way <= away:
+                    break
                 game.skip(1)
+            else:
+                raise AssertionError(f"stuck at {game.x} running for the rope")
             game.hold(way, True, up=up)
             game.m.button0 = 1
             for _ in range(30):
@@ -789,13 +811,17 @@ def test_rope(program, labels, game, put, standing_on, png):
     # Keyboard
     keys = Game(program, labels, joystick=False)
     keys.m.set_word(labels["runnerX"], (x1 - 7) * 16)
+    keys.m.set_word(labels["runnerY"], 149 * 16)        # on the main floor
+    for a in keys.records():
+        if keys.m.main[a] == 150 and keys.m.main[a + 1] == 0:
+            keys.m.main[labels["floorIndex"]] = a - labels["floors"]
     keys.hold(0, up=1)
     keys.skip(80)
     assert keys.move == "ropeup" and keys.y < 100
     keys.hold(0, up=-1)
     keys.skip(100)
     assert keys.y == 149 and keys.move in ("land", "stand")
-    sounds = {ep.SOUNDS[n - 1] for name, _, n in game.sounds if name == "ropeup"}
+    sounds = {ep.SOUNDS[n - 1] for name, _, n in game.sounds if name == "ropeup" and n <= 7}
     assert sounds == {"rope"}, sounds
     print("room: climbed, slid down, let go of, leapt off and caught the ropes")
 
@@ -819,7 +845,7 @@ def test_room(program, labels, png):
     program[rope + 7:rope + 9] = ((132 + 18) * 16).to_bytes(2, "little")
     game = Game(program, labels)
     floors = game.floors()
-    assert floors[0][0] == 150 and (184, 0, 559) in floors
+    assert floors[0] == (184, 0, 559)
 
     def put(x, row, left=False):
         """Stand him on the floor on this row."""
@@ -883,7 +909,7 @@ def test_room(program, labels, png):
     # Over the pit: pressing jump anywhere in the last stride
     made = []
     for early in range(0, 24, 2):
-        put(120, 150)
+        put(160, 150)
         game.hold(1, True)
         while game.x < 208 - early:
             game.skip(1)
@@ -933,7 +959,12 @@ def test_room(program, labels, png):
         if turn % 20 == 0:              # start from each floor in turn
             row, left, right = floors[turn // 20 % len(floors)]
             game.m.button0 = 0
-            put(max(32, min(527, rng.randrange(left, right))), row, rng.random() < 0.5)
+            while True:                     # not in a box
+                x = max(32, min(527, rng.randrange(left, right)))
+                if not any(top < row < base + 1 and bl - 10 < x < br + 11
+                           for top, bl, br, base in boxes):
+                    break
+            put(x, row, rng.random() < 0.5)
         game.hold(rng.choice((-1, -1, 0, 1, 1)), rng.random() < 0.8, rng.choice((-1, 0, 1, 1, 1)))
         game.m.button0 = rng.random() < 0.5
         for _ in range(rng.randrange(1, 25)):
@@ -961,13 +992,185 @@ def test_room(program, labels, png):
         save_png(png / "room.png", game.m.pixels(1 + game.m.page2), 560, 192, 2, 4)
 
 
+def picture(game, exit_open, plate_down, bar):
+    """Everything that should be on the screen, with bar pixels of time left."""
+    lit = set(game.floor_pixels())
+    lit |= {(x, y) for x in range(bar) for y in range(3)}
+    for y in range(EXIT_ROW - EXIT_HEIGHT, EXIT_ROW):
+        if y == EXIT_ROW - EXIT_HEIGHT or (y % 2 == 0 and not exit_open):
+            lit |= {(x, y) for x in range(EXIT_X, EXIT_X + 21)}
+        else:
+            lit |= {(EXIT_X, y), (EXIT_X + 20, y)}
+    for y in range(PLATE_ROW - 2 + plate_down, PLATE_ROW):
+        lit |= {(x, y) for x in range(PLATE_X, PLATE_X + 14)}
+    anim = MOVES[game.move]
+    frame = anim["frames"][game.get("stepIndex")]
+    return lit | figure(ep.bake(anim, frame)[2], frame.get("front"),
+                        int(game.x), int(game.y), game.get("facing") != 0)
+
+
+def check_picture(game, where, bar=None):
+    """He must have been still for a few frames."""
+    if bar is None:
+        bar = game.get("barCols") * 7 + game.get("barPixels")
+    want = picture(game, bool(game.get("exitOpen")), int(game.get("plateDown") != 0), bar)
+    for _ in range(2):                              # both pages
+        got = game.m.pixels(1 + game.m.page2)
+        wrong = {p for p in got ^ want if p[1] > 2 or not game.get("timerOn")}
+        assert not wrong, f"{where}: {len(wrong)} wrong pixels, such as {sorted(wrong)[:4]}"
+        game.skip(1)
+
+
+def test_course(program, labels, png):
+    def place(x, row):
+        for a in game.records():
+            if (game.m.main[a] == row and
+                    game.m.main[a + 1] * 7 <= x <= game.m.main[a + 2] * 7 + 6):
+                game.m.main[labels["floorIndex"]] = a - labels["floors"]
+        game.hold(0)
+        game.m.set_word(labels["runnerX"], x * 16)
+        game.m.set_word(labels["runnerY"], (row - 1) * 16)
+        game.skip(4)
+
+    def started(since):
+        return ["tune" if n >= 99 else ep.SOUNDS[n - 1] for _, _, n in game.sounds[since:] if n > 7]
+
+    game = Game(program, labels)
+    game.skip(4)
+    assert not game.get("timerOn") and not game.get("exitOpen")
+    check_picture(game, "at the start", 0)
+
+    # The exit does nothing while it's shut
+    place(EXIT_X + 10, EXIT_ROW)
+    assert not started(0)
+    check_picture(game, "in front of the shut exit", 0)
+    game.m.key = KEY_SPACE
+    game.skip(4)
+    assert (game.x, game.y) == START
+
+    # Walk onto the plate, let the time run out, and start again
+    game.hold(1)
+    while not game.get("timerOn"):
+        game.skip(1)
+    assert PLATE_X <= game.x < PLATE_X + 14 and started(0) == ["open"]
+    game.hold(0)
+    frames, last, sounds = 0, 560, len(game.sounds)
+    game.skip(20)
+    check_picture(game, "on the plate")
+    frames = 22
+    while game.get("timerOn"):
+        game.skip(1)
+        frames += 1
+        bar = game.get("barCols") * 7 + game.get("barPixels")
+        if game.get("timerOn"):
+            assert 0 <= last - bar <= 1 or frames == 23, (last, bar)
+            for page in (1, 2):
+                top = {x for x, y in game.m.pixels(page) if y < 3} if frames % 100 < 2 else None
+                assert top is None or len(top) - bar in (0, 1, 2) and (not top or max(top) == len(top) - 1)
+        last = bar
+    assert abs(frames - COURSE_FRAMES) <= 3, f"the time lasted {frames} game frames"
+    heard = started(sounds)
+    assert heard == ["dum1", "dum2", "slam"], heard
+    dums = [i for i, (_, _, n) in enumerate(game.sounds) if n > 7][-3:]
+    assert not game.get("exitOpen")
+    game.skip(60)
+    check_picture(game, "after time ran out", 0)
+    game.hold(1)                                    # off it and back on
+    game.skip(40)
+    assert not game.get("plateDown")
+    game.hold(-1)
+    while not game.get("timerOn"):
+        game.skip(1)
+    game.hold(0)
+    game.skip(30)
+    check_picture(game, "started again")
+
+    # Stepping on it again partway through starts again
+    game.skip(200)
+    game.hold(-1)
+    game.skip(40)
+    low = game.get("barCols")
+    game.hold(1)
+    while not game.get("plateDown"):
+        game.skip(1)
+    assert game.get("barCols") >= 79 > low
+
+    # Reach the exit: the bar stops
+    sounds = len(game.sounds)
+    game.skip(50)
+    place(EXIT_X + 10, EXIT_ROW)
+    assert not game.get("timerOn") and game.get("exitOpen") and started(sounds) == ["tune"]
+    bar = game.get("barCols")
+    game.skip(40)
+    assert game.get("barCols") == bar > 60
+    check_picture(game, "at the exit")
+
+    # Space, from anywhere
+    game.m.key = KEY_SPACE
+    game.skip(6)
+    assert (game.x, game.y) == START and not game.get("timerOn") and not game.get("exitOpen")
+    check_picture(game, "after Space", 0)
+    # and to the viewer and back while it's running
+    place(PLATE_X + 5, PLATE_ROW)
+    assert game.get("timerOn")
+    game.press(KEY_TAB)
+    assert not {p for p in game.m.pixels(1 + game.m.page2) if p[1] < 3}
+    game.press(KEY_TAB)
+    game.skip(4)
+    check_picture(game, "back from the viewer", 0)
+    print("course: plate, timer, exit and Space")
+
+    # Run the course, like a player would
+    game = Game(program, labels)
+    frames = 0
+
+    def go(direction, until, up=0, jump=False, limit=400):
+        nonlocal frames
+        game.hold(direction, True, up)
+        for i in range(limit):
+            game.m.button0 = int(jump and i < 2)
+            if until():
+                game.m.button0 = 0
+                return
+            game.skip(1)
+            frames += bool(game.get("timerOn"))
+        raise AssertionError(f"course: stuck at {game.x},{game.y} ({game.move})")
+
+    def on(row):
+        return lambda: game.get("dropState") == 0 and game.y == row - 1 and game.move != "vault"
+
+    go(1, lambda: game.move == "ropeup", up=1)                 # the rope in the pit
+    go(0, lambda: game.y < 142, up=1)
+    go(1, lambda: on(150)() and game.x > 238, jump=True)        # leap onto the main floor
+    go(1, lambda: game.x > 266)
+    go(1, lambda: on(150)() and game.x > 325, jump=True)        # box
+    go(1, lambda: game.x > 366)
+    go(1, on(138), jump=True)
+    go(1, lambda: game.x > 420)
+    go(-1, lambda: game.get("facing") and game.move == "run")
+    go(-1, on(125), jump=True)
+    go(-1, on(112), jump=True)
+    go(-1, lambda: game.x < 334)
+    go(-1, lambda: on(112)() and game.x < 277, jump=True)       # box
+    go(-1, lambda: game.x < 222)
+    go(-1, lambda: game.move == "ropeup", up=1, jump=True)      # catch the rope
+    go(0, lambda: game.y < 55, up=1)
+    go(-1, on(62), jump=True)
+    go(-1, lambda: not game.get("timerOn"))
+    assert game.get("exitOpen"), "ran out of time"
+    game.check_speed()
+    print(f"course: finished in {frames / 30:.1f} of {COURSE_FRAMES // 30} seconds")
+    if png:
+        save_png(png / "course.png", game.m.pixels(1 + game.m.page2), 560, 192, 2, 4)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Test the game in a simulated Apple IIe")
-    parser.add_argument("tests", nargs="*", metavar="draw viewer play room")
+    parser.add_argument("tests", nargs="*", metavar="draw viewer play room course")
     parser.add_argument("--png", type=Path, help="folder to save pictures in")
     args = parser.parse_args()
-    if set(args.tests) - {"draw", "viewer", "play", "room"}:
-        parser.error("the tests are draw, viewer, play and room")
+    if set(args.tests) - {"draw", "viewer", "play", "room", "course"}:
+        parser.error("the tests are draw, viewer, play, room and course")
     if args.png:
         args.png.mkdir(parents=True, exist_ok=True)
     program, labels = assemble()
@@ -980,6 +1183,8 @@ def main():
         test_play(program, labels, args.png)
     if not args.tests or "room" in args.tests:
         test_room(program, labels, args.png)
+    if not args.tests or "course" in args.tests:
+        test_course(program, labels, args.png)
     print("all passed")
 
 

@@ -71,13 +71,13 @@ def solve(p, S=40):
         else:
             low = max(j["n_foot"][1], j["f_foot"][1])
         dy = ground - low - p.get("air", 0)
-    if "cx" in p:  # centre the whole body horizontally (used by the roll)
+    if "cx" in p:  # center the whole body horizontally (used by the roll)
         dx = p["cx"] - sum(v[0] for v in j.values()) / len(j)
     return {k: (x + dx, y + dy) for k, (x, y) in j.items()}
 
 
 def to_dhr(pt):
-    """Square units -> DHR pixel coords, with x=20 at the preview's centre column 44."""
+    """Square units -> DHR pixel coords, with x=20 at the preview's center column 44."""
     return ((pt[0] - 20) * XS + 44, pt[1])
 
 

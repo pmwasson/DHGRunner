@@ -18,7 +18,7 @@
 ;-----------------------------------------------------------------------------
 ; NextRow: move screenPtr down a row. Changes A, keeps X and Y
 ;
-; Carry must be clear, and it still is afterwards
+; Carry must be clear, and it still is afterward
 ;-----------------------------------------------------------------------------
 .macro  NextRow
     .local  done

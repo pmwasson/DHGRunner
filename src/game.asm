@@ -10,6 +10,7 @@
 ;   Button 1        held: walk (or closed-apple)
 ;   Button 0        jump (or open-apple)
 ;   Up / down       ropes
+;   Space           back to the start of the course
 ;
 ; Move viewer
 ;   Left / right    previous / next move
@@ -92,6 +93,7 @@ loop:
 :
     jsr     loadBox             ; erase what was last drawn on this page
     jsr     restoreBox
+    jsr     drawChanges
 
     lda     #0
     sta     paddleTaps
@@ -103,9 +105,14 @@ loop:
     jsr     readKeys
     jsr     readInput
     jsr     animate
+    bit     playing
+    bpl     :+
+    jsr     updateCourse
+:
     jsr     waitVBL
 
     jsr     drawRunner
+    jsr     drawBar
     jsr     waitVBL
 
     ; Show the page just drawn and draw on the other one
@@ -210,6 +217,8 @@ message:
     beq     switchMode
     bit     playing
     bpl     viewer
+    cmp     #KEY_SPACE
+    jeq     startPlaying
 
     ; Playing: arrows. The keyboard only reports the last key pressed, so
     ; keyDir is kept while any key is still held
@@ -246,6 +255,7 @@ switchMode:
     jcs     startPlaying
     lda     #VIEWER_FLOORS
     sta     firstFloor
+    jsr     resetCourse
     ldx     #MOVE_RUN
     jmp     startMove
 
@@ -608,6 +618,8 @@ done:
     lda     (stepPtr),y
     and     #STEP_SOUND
     beq     :+
+    bit     soundImportant
+    bmi     :+
     lsr
     lsr
     lsr
@@ -1126,4 +1138,5 @@ rowHi:
 .include "sound.asm"
 .include "room.asm"
 .include "rope.asm"
+.include "course.asm"
 .include "draw.asm"

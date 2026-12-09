@@ -6,7 +6,7 @@
 /* VOICE everyday, a dev tool for a hobby game
    IDEA an Apple II monitor showing the sprite at true pixel size
    PICTURE the stick figure rasterised to a 40x40 grid, scaled up, animating
-   COLOUR black screen, white sprite, hi-res green ground, violet far limbs, orange onion skin
+   COLOR black screen, white sprite, hi-res green ground, violet far limbs, orange onion skin
    TYPE Space Grotesk + Inter
    LAYOUT screen left, controls + angle table right; stacks on phone */
 :root{color-scheme:dark;--bg:#0c0d0e;--panel:#17191b;--line:#2a2d30;--ink:#eceff1;--dim:#9aa2a8;--green:#14f53c;--violet:#c86bff;--orange:#ff8a3c}
@@ -274,7 +274,7 @@ function solve(p,S){
   for(const k in j)j[k]=[j[k][0]+dx,j[k][1]+dy];
   return j;
 }
-// For travelling cycles: work out how far to shift each frame so the planted foot doesn't slide.
+// For traveling cycles: work out how far to shift each frame so the planted foot doesn't slide.
 // Frames where the same foot is down in both get the exact shift; airborne or foot-swap steps get the average.
 function computeTravel(fr){
   const n=fr.length,J=fr.map(f=>solve(f,40));
@@ -349,7 +349,7 @@ let cur=0,playing=true,onion=false,fps=8,timer,tick=0,moving=true;
 const labels={thigh:"Thigh",shin:"Shin",uarm:"Upper arm",farm:"Forearm"};
 function show(i){
   cur=(i+frames.length)%frames.length;
-  // Travelling moves creep forward a little each loop while playing, wrapping at the screen edge.
+  // Traveling moves creep forward a little each loop while playing, wrapping at the screen edge.
   // As many whole loops as fit across the screen, then wrap back to the left edge.
   const tv=anims[anim].travel,tr=tv&&moving,lp=tr?Math.max(1,Math.round(32/Math.abs(frames.stride))):1;
   const off=tr?(Math.floor(tick/frames.length)%lp)*frames.stride+frames[cur].trav:0;

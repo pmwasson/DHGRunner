@@ -63,7 +63,7 @@ FLOOR_SIZE      = 14
 ; setUpScene
 ;
 ; Draw the floors on both pages and keep a copy for restoreBox. Takes a few
-; tenths of a second. Page 2 is the next to be drawn on afterwards
+; tenths of a second. Page 2 is the next to be drawn on afterward
 ;-----------------------------------------------------------------------------
 .proc   setUpScene
     sta     LOWSCR
@@ -71,6 +71,10 @@ FLOOR_SIZE      = 14
     sta     newScene
     sta     pageRows            ; nobody to erase
     sta     pageRows+1
+    sta     pageDirty
+    sta     pageDirty+1
+    sta     pageBar
+    sta     pageBar+1
     sta     drawPage
     jsr     drawScene
     jsr     saveBackground
@@ -94,6 +98,8 @@ FLOOR_SIZE      = 14
     bit     playing
     bpl     :+
     jsr     drawRopes
+    jsr     drawExit
+    jsr     drawPlate
 :
     ldx     firstFloor
 floorLoop:
@@ -176,9 +182,12 @@ clear:
     rts
 .endproc
 
-; Store Y (pixels) in column A (0..79) of the row at screenPtr. Keeps X
+; Store Y (pixels) in column A (0..79) of the row at screenPtr, or of the same
+; row in the saved scenery if toScene has bit 7 set. Keeps X
 .proc   drawPixels
     sty     tempZP
+    bit     toScene
+    bmi     scene
     lsr                         ; even columns are in aux
     tay
     lda     tempZP
@@ -186,6 +195,25 @@ clear:
     sta     RAMWRTON
 :
     sta     (screenPtr),y
+    sta     RAMWRTOFF
+    rts
+
+; Both halves are in aux
+scene:
+    lsr
+    tay
+    lda     screenPtr
+    sta     scenePtr
+    lda     screenPtr+1
+    and     #$1f
+    ora     #>SCENE_AUX
+    bcc     :+
+    eor     #>(SCENE_MAIN ^ SCENE_AUX)
+:
+    sta     scenePtr+1
+    lda     tempZP
+    sta     RAMWRTON
+    sta     (scenePtr),y
     sta     RAMWRTOFF
     rts
 .endproc
@@ -471,6 +499,7 @@ left:
 ; Variables
 ;-----------------------------------------------------------------------------
 
+toScene:        .byte   0               ; bit 7: drawPixels
 newScene:       .byte   0               ; not 0: call setUpScene
 firstFloor:     .byte   0               ; list in use: VIEWER_FLOORS, ROOM_FLOORS
 floorIndex:     .byte   0               ; floor he's on (playing)
@@ -500,13 +529,13 @@ VIEWER_FLOORS   = * - floors
 
 ROOM_FLOORS     = * - floors
     Box     150, 44, 45
-    Box     184, 18, 19
+    Box     150, 18, 19
     Box     184, 40, 41
     Box     112, 40, 41
 ROOM_START      = * - floors
-    Floor   150,  0, 29         ; main floor: he starts here
+    Floor   184,  0, 79         ; bottom: he starts here. It must go right across
+    Floor   150,  0, 29         ; main floor
     Floor   150, 34, 69         ; across the pit
-    Floor   184,  0, 79         ; bottom. It must go right across
     Floor   171, 70, 79         ; way back up at the right
     Floor   158, 72, 79
     Floor   138, 56, 65         ; up to the top floor

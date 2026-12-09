@@ -19,14 +19,15 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `tools/testRunner.py` assembles the game and tests it in a simulated IIe (`tools/sim6502.py`): drawing against a
-  reference, cycle counts, every move, scripted play, and the room (with random play). No disk image or emulator needed. Run it after changing code
-  or poses (`python3 tools/testRunner.py`, or just `draw`, `viewer`, `play` or `room`; `--png DIR` saves pictures).
+  reference, cycle counts, every move, scripted play, the room (with random play), and the course (a scripted run through it). No disk image or emulator needed. Run it after changing code
+  or poses (`python3 tools/testRunner.py`, or just `draw`, `viewer`, `play`, `room` or `course`; `--png DIR` saves pictures).
 - `src/game.asm` is the main program: main loop, animation, position and drawing set up, and the move viewer
   (Tab switches to it and back: arrows = previous/next move, Space = in place / moving, F = face the other way,
   down on the rope traverse = let go).
 - `src/player.asm` is playing: joystick and keyboard, and which move comes next.
 - `src/sound.asm` is the sound effects.
 - `src/rope.asm` is hanging ropes: grabbing, climbing, sliding and leaping off.
+- `src/course.asm` is the course: the start plate, the timer bar and the exit.
 - `src/room.asm` is the test room: the list of floors and boxes, drawing them, landing, edges and collisions.
 - `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
 - `disk/` has the blank ProDOS template (volume `/DHGRUNNER`) and the built `dhgrunner.dsk`. `build/` is not in git.
@@ -34,7 +35,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 ## Building
 
 - ca65 / cl65. Run `src\build.bat` from `src`: exports poses, assembles, builds `disk\dhgrunner.dsk`
-  with `ac-windows` and starts AppleWin. Modelled on the user's newest project, HalfByteHero.
+  with `ac-windows` and starts AppleWin. Modeled on the user's newest project, HalfByteHero.
 - `RUNNER.SYSTEM` is cc65's `loader.system`: it loads and runs the BIN file `RUNNER` at its own address ($6000).
   Its file buffer is at $BB00, so the program must end below that.
 - cl65's `-I` is for C only; assembler includes need `--asm-include-dir`.
@@ -82,7 +83,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 - Default: the lowest foot rests on the floor (`floor`, else row 30, with the ground line on row 31), lifted by `air`.
 - `anchor` + `ax, ay`: pin one joint (usually a hand on a ledge or rope, or a foot on a wall) to a point.
 - `lowest: true`: rest whatever is lowest (shoulder, back, head) on the floor. Used by the roll.
-- `cx`: centre the whole body horizontally. Used by the roll so it travels steadily.
+- `cx`: center the whole body horizontally. Used by the roll so it travels steadily.
 - `dx`: sideways offset for one-shot moves that cross an obstacle.
 - `hold`: how many ticks to show the frame (2 or 3 on crouches, hangs, apexes).
 
@@ -115,7 +116,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 
 All frames were checked: no limb goes into a wall or box, below the ground (outside a pit), or off screen.
 Some poses are deliberately identical so moves share them and chain without a jump: the run's Contact is the Approach
-of the vault, slide, wall run and mantle. Keep them the same if either changes. Small differences between neighbouring
+of the vault, slide, wall run and mantle. Keep them the same if either changes. Small differences between neighboring
 frames of a move (foot tap, watch glance, reach/grab/hang) are the animation: don't merge those.
 
 The user is fine with the slightly stiff, retro feel of the motion and may revisit it later.
@@ -205,7 +206,7 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - Sounds start with a step: `"sound": "skid"` on a frame in the pose data (and the preview). To add one: a name in `SOUNDS`
   in `exportPoses.py` and a column in the tables in `sound.asm`, in the same order. At most 7 can be started by steps;
   code can call `playSound` with any.
-- So far: step, runstep, skid (stop and turnaround), land, jump, hand (hands on something solid), rope. That's all 7 that steps can start: another needs a bit from the duration. The user likes the first four as they are: don't retune them.
+- So far: step, runstep, skid (stop and turnaround), land, jump, hand (hands on something solid), rope (steps can start only these 7), and open, slam, dum1, dum2 (code only), and tunes (`playTune`): win. The user likes the first four as they are: don't retune them.
 - **Add sounds along with each new sequence** (the user asked for this).
 
 ## Jumping
@@ -231,7 +232,7 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 
 ### Vault
 
-- Jump while running at a box, or pushing towards it from a walk or stand, vaults it if it's within `VAULT_RANGE`.
+- Jump while running at a box, or pushing toward it from a walk or stand, vaults it if it's within `VAULT_RANGE`.
   Further away it's a running jump. Without jump he stops beside it.
 - Takeoff and Dive move him the same distance every game frame (`moveVault`) to the exact spot where his hands land on the
   box, wherever he started. From Plant on, the steps' own dx/dy take over. In the viewer and preview the drawn dx is used for
@@ -260,16 +261,24 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - Built so far: the rope drop in the viewer, running off edges, and the walk stopping at them. Not yet: the long-drop crouch,
   the roll and lowering himself from an edge (they need joystick up/down).
 
-## Game idea (the user's, not built yet)
+## Course (the user's idea)
 
-- Each screen is an obstacle course with an **exit to reach within a time limit**. Stepping on a **button at the start opens
-  the exit and starts the timer**. If time runs out the exit closes, but he can keep practising and go back to the button.
-  **Space** restarts the level. Later levels have several buttons to press in order.
-- Suggested by Claude, not decided: the exit is a door that slides shut as the timer (so he can slide under it at the last
-  moment), buttons are floor plates, and the next button to press is drawn solid.
-- This means fixed screens, like option 1 below.
+- Each screen is an obstacle course with an **exit to reach within a time limit**. Stepping on the **plate at the start opens
+  the exit and starts the timer**; stepping on it again always starts over. **Space** puts him back at the start.
+- **Time is a bar across the top 3 rows** (the user's choice), shrinking smoothly. If it runs out the exit **slams shut**
+  (no half-shut door: the user wants to avoid its corner cases), but he can carry on practicing. Reaching the open exit
+  stops the bar. Three descending notes at 2, 1 and 0 seconds left (the last is the slam), and a jingle at the exit (the user's ideas). Neither the plate nor the exit is solid.
+- The test room is **the first level** (the user's layout): start bottom left, plate on the bottom floor, up the rope in the
+  pit, over the box, up the steps, along the top floor, over its box, catch the tall rope in the gap, climb, leap to the
+  exit on the high floor at the left. `course.asm` constants: one plate, one exit, `COURSE_TIME` = 30 s. The scripted run in
+  `testRunner.py course` takes 14.6 s. Later levels: several plates to press in order (the next one drawn solid was
+  Claude's suggestion).
+- Things that change are drawn in the saved scenery at once and on each page (`pageDirty`) between erasing and drawing
+  him. He can't reach the top rows, so the bar is only drawn on the pages (`drawBar`, in the second half of the frame).
+- Sounds that must be heard (open, slam, the countdown, the jingle) use `playImportant` or `playTune`, which steps' sounds can't cut off.
+- The floor list is nearly full (17 entries with a byte index): a proper level format should lift that.
 
-## Game structure (still weighing both)
+## Game structure (the course idea means fixed screens, like option 1)
 
 1. **Flip-screen vertical climber**: a fixed screen of obstacles, start at the bottom and climb to the top;
    a rope at the top leads to the next screen, where he appears climbing up from the bottom. Static
