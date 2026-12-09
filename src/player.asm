@@ -5,7 +5,8 @@
 ;
 ;   Left / right    run (joystick or arrow keys)
 ;   Button 1        held: walk (or closed-apple)
-;   Button 0        jump (or open-apple): straight up, or forward from a run
+;   Button 0        jump (or open-apple): straight up, forward from a run, or
+;                   vault when heading for a box
 ;
 ; A move can be interrupted during a step with STEP_EXIT (chooseMove), and
 ; moveEnded picks what follows when one runs out.
@@ -38,6 +39,17 @@ JUMP_TAKEOFF    = 1             ; steps: both skip what comes before this
 RJUMP_LAND      = 5
 RUNOFF_FORWARD  = 32            ; running off an edge: as fast as the run
 RUNOFF_STEP     = 3             ; of the running jump: Leg cycle
+
+; Vault. Takeoff and dive take him to where his hands are on the box, from
+; wherever he started: the same distance every game frame. After that the
+; steps' own motion takes over
+VAULT_RANGE     = 48*16         ; 12.4 distance to the box (see findBox)
+VAULT_PLANT_X   = 218           ; distance to it with his hands on it (13.6)
+VAULT_TAKEOFF   = 1             ; steps. The first is the run's Contact: skip it
+VAULT_PLANT     = 3
+VAULT_FRAMES    = 8             ; game frames before VAULT_PLANT
+RUN_AFTER_VAULT = 2             ; it ends on the run's Down
+
 LATE_JUMP       = 4             ; game frames he can still jump after running off
 JUMP_BUFFER     = 8             ; game frames a press is remembered for
 
@@ -71,6 +83,7 @@ DIR_BACK        = 2
     sta     runnerX+1
     ldx     #ROOM_FLOORS
     stx     firstFloor
+    ldx     #ROOM_START
     jmp     standOnFloor        ; tail call
 .endproc
 
@@ -155,8 +168,8 @@ paddleInput:
 ; readDirection
 ;
 ; A = DIR_*: which way he is being pushed, compared to the way he faces.
-; Forward is DIR_NONE when he's already at that side of the screen, or
-; walking and at the edge of the floor
+; Forward is DIR_NONE when he's already at that side of the screen, too close
+; to a box, or walking and at the edge of the floor
 ; Keeps X
 ;-----------------------------------------------------------------------------
 .proc   readDirection
@@ -191,11 +204,24 @@ faceLeft:
     cmp     #>(MIN_X*16)
     beq     none
 forward:
+    jsr     findBox             ; (keeps X)
     bit     inputState          ; INPUT_RUN
-    bmi     :+
+    bmi     run
     jsr     atEdge              ; (keeps X)
     bcs     none
-:
+    lda     #BOX_WALK
+    cmp     boxDist
+    lda     #0
+    sbc     boxDist+1
+    bcs     none
+    bcc     clear               ; always
+run:
+    lda     boxDist
+    cmp     #<BOX_RUN
+    lda     boxDist+1
+    sbc     #>BOX_RUN
+    bcc     none
+clear:
     lda     #DIR_FORWARD
     rts
 back:
@@ -312,13 +338,18 @@ sameStep:
 ;-----------------------------------------------------------------------------
 ; startJump
 ;
-; X = the current move. Running: take off right away. Otherwise crouch first,
-; then animate calls takeOff
+; X = the current move. Heading for a box: vault it. Running: take off right
+; away. Otherwise crouch first, then animate calls takeOff
 ;-----------------------------------------------------------------------------
 .proc   startJump
     lda     #0
     sta     jumpBuffer
     sta     lateJump
+    bit     dropState
+    bmi     :+                  ; a late jump
+    jsr     checkVault          ; (keeps X)
+    bcs     startVault
+:
     cpx     #MOVE_RUN
     beq     running
     ldx     #MOVE_JUMP
@@ -327,14 +358,121 @@ running:
     ldx     #MOVE_RJUMP
     ldy     #<-RJUMP_SPEED
     lda     #RJUMP_FORWARD
-    bne     leaveFloor          ; always
+    jmp     leaveFloor
 .endproc
 
 .proc   takeOff
     ldx     #MOVE_JUMP
     ldy     #<-JUMP_SPEED
     lda     #0
-    ; fall through
+    jmp     leaveFloor
+.endproc
+
+;-----------------------------------------------------------------------------
+; checkVault
+;
+; Carry set if he's running or being pushed towards a box and it's close
+; enough to vault, with boxDist set. X = the current move. Keeps X
+;-----------------------------------------------------------------------------
+.proc   checkVault
+    cpx     #MOVE_RUN
+    beq     look
+    lda     #INPUT_RIGHT
+    bit     facing
+    bpl     :+
+    lda     #INPUT_LEFT
+:
+    and     inputState
+    beq     no
+look:
+    jsr     findBox             ; (keeps X)
+    lda     #<VAULT_RANGE
+    cmp     boxDist
+    lda     #>VAULT_RANGE
+    sbc     boxDist+1
+    rts
+no:
+    clc
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; startVault
+;
+; boxDist = distance to the box
+;-----------------------------------------------------------------------------
+.assert VAULT_FRAMES = 8, error, "startVault divides by 8"
+
+.proc   startVault
+    lda     boxDist
+    sec
+    sbc     #VAULT_PLANT_X
+    sta     vaultSpeed
+    lda     boxDist+1
+    sbc     #0                  ; can be negative: he starts closer than that
+    .repeat 3
+    cmp     #$80                ; keep the sign
+    ror
+    ror     vaultSpeed
+    .endrepeat
+
+    clc                         ; what the skipped step would have done
+    lda     vaultSteps+STEP_DY
+    adc     runnerY
+    sta     runnerY
+    lda     vaultSteps+STEP_DY+1
+    adc     runnerY+1
+    sta     runnerY+1
+    ldx     #MOVE_VAULT
+    lda     #VAULT_TAKEOFF
+    jmp     joinMove            ; tail call
+.endproc
+
+;-----------------------------------------------------------------------------
+; inVaultDive
+;
+; Carry clear if he's in the vault but his hands aren't on the box yet
+;-----------------------------------------------------------------------------
+.proc   inVaultDive
+    lda     moveIndex
+    cmp     #MOVE_VAULT
+    bne     no
+    lda     stepIndex
+    cmp     #VAULT_PLANT
+    rts
+no:
+    sec
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; moveVault
+;
+; Every game frame: if he's in the vault's dive, move forward by vaultSpeed
+; (signed)
+;-----------------------------------------------------------------------------
+.proc   moveVault
+    jsr     inVaultDive
+    bcs     done
+    lda     vaultSpeed
+    bit     facing
+    bpl     :+
+    eor     #$ff                ; negate (carry clear)
+    adc     #1
+:
+    ldx     #0
+    cmp     #$80
+    bcc     :+
+    dex
+:
+    clc
+    adc     runnerX
+    sta     runnerX
+    txa
+    adc     runnerX+1
+    sta     runnerX+1
+done:
+    rts
 .endproc
 
 ; X = move, Y = fallSpeed, A = airSpeed
@@ -344,7 +482,7 @@ running:
     lda     #DROP_FALLING
     sta     dropState
     lda     #JUMP_TAKEOFF
-    bne     joinMove            ; always
+    jmp     joinMove
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -357,7 +495,7 @@ running:
 .proc   runOff
     ldx     #MOVE_RUN
     lda     jumpBuffer
-    bne     startJump
+    jne     startJump
     sta     fallSpeed           ; 0
     lda     #LATE_JUMP
     sta     lateJump
@@ -416,6 +554,8 @@ stop:
     beq     idle
     cpx     #MOVE_RLAND
     beq     runOn
+    cpx     #MOVE_VAULT
+    beq     vaulted
     cpx     #MOVE_WALK
     beq     again
     cpx     #MOVE_RUN
@@ -425,6 +565,20 @@ again:
 
 falling:
     ldx     #MOVE_FALL          ; until he lands
+    bne     again               ; always
+
+; Carry on if it's still held, or else brake
+vaulted:
+    jsr     readDirection
+    cmp     #DIR_FORWARD
+    bne     brake
+    bit     inputState          ; INPUT_RUN
+    jpl     startWalk
+    ldx     #MOVE_RUN
+    lda     #RUN_AFTER_VAULT
+    jmp     joinMove
+brake:
+    ldx     #MOVE_STOP
     bne     again               ; always
 
 runOn:
@@ -496,6 +650,7 @@ paddleTaps:     .byte   0               ; 0 = left, 1 = middle, 2 = right
 keyDir:         .byte   0               ; INPUT_LEFT / INPUT_RIGHT
 inputState:     .byte   0               ; INPUT_*
 jumpBuffer:     .byte   0               ; game frames left to use a press
+vaultSpeed:     .byte   0               ; 1/16 pixels a game frame, signed
 lateJump:       .byte   0               ; game frames left to jump after running off
 idleCount:      .byte   0
 randomSeed:     .byte   $a5

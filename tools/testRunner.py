@@ -31,7 +31,8 @@ ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
 MOVES = ep.DATA["animations"]
 NAMES = list(MOVES)
-FLOOR_SIZE = 13
+FLOOR_SIZE = 14
+VIEWER_FLOORS = 2
 POSE_TICKS, RUN_TICKS = 4, 3
 KEY_LEFT, KEY_TAB, KEY_DOWN, KEY_RIGHT, KEY_ESC, KEY_SPACE, KEY_F = (
     0x88, 0x89, 0x8A, 0x95, 0x9B, 0xA0, 0xC6)
@@ -185,29 +186,44 @@ class Game:
         self.pc = 0x6000
         self.sounds = []        # (move, step, SND_*) for each sound started
         if flat:
-            floors = labels["floors"]
-            room = floors + 2 * FLOOR_SIZE + 1
-            self.m.main[room:room + FLOOR_SIZE] = self.m.main[floors:floors + FLOOR_SIZE]
-            self.m.main[room + FLOOR_SIZE] = 0
+            table = labels["floors"]
+            room = table + VIEWER_FLOORS * FLOOR_SIZE + 1
+            while self.m.main[room]:
+                self.m.main[room:room + FLOOR_SIZE] = self.m.main[table:table + FLOOR_SIZE]
+                room += FLOOR_SIZE
         self.skip(4)
         if flat:
             self.m.set_word(labels["runnerX"], 280 * 16)
             self.skip(2)
 
-    def floors(self):
-        """(row, left x, right x) of each floor in use."""
+    def records(self):
+        """Address of each floor and box in use."""
         a, out = self.labels["floors"] + self.get("firstFloor"), []
         while self.m.main[a]:
-            row, left, right = self.m.main[a:a + 3]
-            out.append((row, left * 7, right * 7 + 6))
+            out.append(a)
             a += FLOOR_SIZE
         return out
+
+    def floors(self):
+        """(row, left x, right x) of each floor, without the boxes."""
+        return [(row, left * 7, right * 7 + 6)
+                for row, left, right in (self.m.main[a:a + 3] for a in self.records()
+                                         if not self.m.main[a + 13])]
+
+    def boxes(self):
+        """(top row, left x, right x, row it stands on) of each box."""
+        return [(self.m.main[a], self.m.main[a + 1] * 7, self.m.main[a + 2] * 7 + 6,
+                 self.m.main[a + 13]) for a in self.records() if self.m.main[a + 13]]
 
     def floor_pixels(self):
         first = self.get("firstFloor")
         if first not in self.lines:
-            self.lines[first] = {(x, row) for row, left, right in self.floors()
-                                 for x in range(left, right + 1)}
+            lines = {(x, row) for row, left, right in self.floors()
+                     for x in range(left, right + 1)}
+            for top, left, right, base in self.boxes():
+                lines |= {(x, top) for x in range(left, right + 1)}
+                lines |= {(x, y) for x in (left, right) for y in range(top, base)}
+            self.lines[first] = lines
         return self.lines[first]
 
     def frames(self, n):
@@ -494,6 +510,104 @@ def test_play(program, labels, png):
     print("play: joystick and keyboard scripts, sounds, and jumps")
 
 
+def test_vault(game, put, standing_on, png):
+    boxes = game.boxes()
+    steps = [ep.bake(MOVES["vault"], f)[2] for f in MOVES["vault"]["frames"]]
+    for box in boxes:
+        top, left, right, base = box
+        for way in (1, -1):
+            side = left if way > 0 else right
+            # Not pressing jump: he stops beside it, running or walking
+            for run in (True, False):
+                put(side - way * 60, base, way < 0)
+                game.hold(way, run)
+                game.skip(110)
+                assert game.move in ("stand", "idle", "idle2") and standing_on() == base, game.move
+                gap = (side - game.x) * way
+                assert 9 <= gap <= 25, f"box {box}: stopped {gap} pixels away (run {run})"
+                # and from there, vaults it from a standstill
+                seen, path = jump(game, 45)
+                assert "vault" in seen and (game.x - side) * way > 14, (box, way, run, seen)
+                assert standing_on() == base
+
+            # Pressing it at any distance in range, at any point in his stride
+            for distance in range(14, 48, 3):
+                put(side - way * 64, base, way < 0)
+                game.hold(way, True)
+                while (side - game.x) * way > distance + 4 and game.move != "stop":
+                    game.skip(1)
+                seen, path = jump(game, 50)
+                where = f"box {box} from {distance} facing {way}: {seen}"
+                if "vault" not in seen:
+                    assert "stop" in seen or distance < 24, where
+                    continue
+                assert seen[-1] in ("run", "stop", "stand", "rjump"), where
+                flight = [p for p in path if p[0] == "vault"]
+                for _, step, x, y, _ in flight:
+                    if step in (3, 4):          # hands on top of the box
+                        for hand in ("n_hand", "f_hand"):
+                            hx = int(x) + steps[step][hand][0] * way
+                            hy = int(y) + steps[step][hand][1]
+                            assert left - 1 <= hx <= right + 1 and top - 2 <= hy <= top, \
+                                f"{where}: step {step} {hand} at {hx},{hy}"
+                moved = [(b[2] - a[2]) * way for a, b in zip(flight, flight[1:])]
+                assert max(moved[:7]) <= 4.5, f"{where}: dive moves {max(moved[:7])} a frame"
+                assert flight[-1][3] == base - 1 and (flight[-1][2] - side) * way > 14, where
+
+    # In the air: onto the top, or into the side and down
+    def drop(x, y, speed, left):
+        game.m.main[game.labels["moveIndex"]] = NAMES.index("fall")
+        game.m.main[game.labels["stepIndex"]] = 0
+        game.m.main[game.labels["facing"]] = 0xFF if left else 0
+        game.m.main[game.labels["fallSpeed"]] = 0
+        game.m.main[game.labels["airSpeed"]] = speed
+        game.m.main[game.labels["dropState"]] = 0x80
+        game.m.set_word(game.labels["runnerX"], int(x * 16))
+        game.m.set_word(game.labels["runnerY"], int(y * 16))
+
+    for top, left, right, base in boxes:
+        for x in range(left - 3, right + 4):
+            put(left - 40, base)
+            drop(x, top - 12, 0, x % 2)
+            game.skip(40)
+            assert standing_on() == top, f"dropped on box at {x}: on {game.y + 1}"
+            game.hold(1 if x % 2 == 0 else -1)      # no room to walk
+            game.skip(20)
+            assert standing_on() == top
+            jump(game, 50)
+            assert standing_on() == top
+            game.hold(1 if x % 2 == 0 else -1, True)
+            game.skip(30)
+            assert standing_on() == base, f"running off a box: on {game.y + 1}"
+        for way, side, stop in ((1, left, left - 4), (-1, right, right + 5)):
+            for height in (1, 2, 3, 4, 5):
+                for away in range(5, 12):
+                    put(left - 40, base)
+                    drop(side - way * away, base - 1 - height, 48, way < 0)
+                    for _ in range(40):
+                        game.skip(1)
+                        assert (stop - game.x) * way >= -0.1,                             f"went into a box at {game.x},{game.y} facing {way}"
+                    assert standing_on() == base
+    sounds = {ep.SOUNDS[n - 1] for name, _, n in game.sounds if name == "vault"}
+    assert sounds == {"runstep", "hand", "land"}, sounds
+    print(f"room: vaulted {len(boxes)} boxes both ways")
+    if png:
+        for way in (1, -1):
+            top, left, right, base = boxes[0]
+            put((left if way > 0 else right) - way * 58, base, way < 0)
+            game.hold(way, True)
+            game.skip(6)
+            game.m.button0 = 1
+            strip = set()
+            for i, _ in enumerate(game.frames(48)):
+                if i % 4 == 0:
+                    lit = game.m.pixels(1 + game.m.page2)
+                    strip |= {(x - left + 65 + i // 4 % 4 * 160, y - base + 32 + i // 16 * 36)
+                              for x, y in lit if -60 < x - left < 80 and base - 32 <= y <= base}
+            game.m.button0 = 0
+            save_png(png / f"vault{'R' if way > 0 else 'L'}.png", strip, 640, 108)
+
+
 def test_room(program, labels, png):
     game = Game(program, labels)
     floors = game.floors()
@@ -501,10 +615,10 @@ def test_room(program, labels, png):
 
     def put(x, row, left=False):
         """Stand him on the floor on this row."""
-        index = next(i for i, f in enumerate(floors) if f[0] == row and f[1] <= x <= f[2])
-        start = labels["floors"] + 2 * FLOOR_SIZE + 1
+        index = next(a for a in game.records() if game.m.main[a] == row and
+                     game.m.main[a + 1] * 7 <= x <= game.m.main[a + 2] * 7 + 6)
         game.hold(0)
-        game.m.main[labels["floorIndex"]] = start - labels["floors"] + index * FLOOR_SIZE
+        game.m.main[labels["floorIndex"]] = index - labels["floors"]
         game.m.set_word(labels["runnerX"], x * 16)
         game.m.set_word(labels["runnerY"], (row - 1) * 16)
         game.m.main[labels["facing"]] = 0xFF if left else 0
@@ -595,11 +709,17 @@ def test_room(program, labels, png):
     assert standing_on() == 112, f"top gap: on {game.y + 1}"
     game.check_speed()
 
+    test_vault(game, put, standing_on, png)
+    game.check_speed()
+
     # Random play: frames() checks the picture, and he must always be in the
     # air or on a floor
     game = Game(program, labels)
     rng = random.Random(2)
     visited = set()
+    vaults = 0
+    boxes = game.boxes()
+    tops = [(top, left - 4, right + 4) for top, left, right, _ in boxes]
     for turn in range(540):
         if turn % 20 == 0:              # start from each floor in turn
             row, left, right = floors[turn // 20 % len(floors)]
@@ -609,13 +729,21 @@ def test_room(program, labels, png):
         game.m.button0 = rng.random() < 0.5
         for _ in range(rng.randrange(1, 25)):
             game.skip(1)
-            assert 32 <= game.x <= 527 and 40 < game.y <= 183, (game.x, game.y)
+            lowest = 186 if game.move == "vault" else 183  # tucked, the root is below the floor
+            assert 32 <= game.x <= 527 and 40 < game.y <= lowest, (game.x, game.y, game.move)
+            if game.move == "vault":
+                vaults += 1
+                continue
+            for top, left, right, base in boxes:
+                assert not (left - 4 < game.x < right + 5 and top - 1 < game.y <= base - 1), \
+                    f"inside a box at {game.x},{game.y} ({game.move})"
             if game.get("dropState") == 0:
-                on = [f for f in floors if f[0] == game.y + 1 and f[1] <= game.x < f[2] + 1]
+                on = [f for f in floors + tops if f[0] == game.y + 1 and f[1] <= game.x < f[2] + 1]
                 assert on, f"standing on nothing at {game.x},{game.y} ({game.move})"
                 visited.add(on[0])
     game.check_speed()
-    print(f"room: random play stood on {len(visited)} of {len(floors)} floors")
+    print(f"room: random play stood on {len(visited)} of "
+          f"{len(floors) + len(tops)} floors and boxes, {vaults} game frames of vaulting")
     if png:
         save_png(png / "room.png", game.m.pixels(1 + game.m.page2), 560, 192, 2, 4)
 

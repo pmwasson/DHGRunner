@@ -4,12 +4,22 @@
 ; The test room (and the move viewer's two lines): drawing it, and where the
 ; floors are
 ;
-; Everything is a floor: a line he can stand on. He goes through them on the
-; way up and lands on them on the way down. He is on one while his hips are
-; between its ends
+; A floor is a line he can stand on. He goes through them on the way up and
+; lands on them on the way down. He is on one while his hips are between its
+; ends
+;
+; A box is a floor (its top) with solid sides down to the floor it stands on.
+; Its top reaches BOX_MARGIN past the sides, and that's as close as he can get
+; to it lower down, so he's always on it or beside it
 ;-----------------------------------------------------------------------------
 
 WALK_MARGIN     = 8             ; pixels from an edge that the walk stops
+BOX_HEIGHT      = 6             ; rows: the vault is drawn for this
+BOX_MARGIN      = 4             ; pixels
+
+; Distances to a box are to BOX_MARGIN from its side
+BOX_WALK        = 6*16          ; 12.4: as close as he can go on the floor
+BOX_RUN         = 20*16         ; he stops running here
 
 ; Floor row, left, right: row of the line, and its first and last column of 7
 ; pixels (0..79)
@@ -18,6 +28,16 @@ WALK_MARGIN     = 8             ; pixels from an edge that the walk stops
     .word   (row-1)*16                          ; 12.4 from here
     .word   left*7*16, (right+1)*7*16-1
     .word   (left*7+WALK_MARGIN)*16, ((right+1)*7-WALK_MARGIN)*16
+    .byte   0
+.endmacro
+
+; Box row, left, right: the same, where row is the line it stands on
+.macro  Box row, left, right
+    .byte   row-BOX_HEIGHT, left, right
+    .word   (row-BOX_HEIGHT-1)*16
+    .word   (left*7-BOX_MARGIN)*16, ((right+1)*7+BOX_MARGIN)*16-1
+    .word   (left+right+1)*7*8, (left+right+1)*7*8  ; too narrow to walk on
+    .byte   row
 .endmacro
 FLOOR_ROWNUM    = 0             ; 0 = end of the list
 FLOOR_COLS      = 1
@@ -26,7 +46,8 @@ FLOOR_LEFT      = 5
 FLOOR_RIGHT     = 7
 FLOOR_WALKLEFT  = 9
 FLOOR_WALKRIGHT = 11
-FLOOR_SIZE      = 13
+FLOOR_BASE      = 13            ; box: row of the line it stands on. 0 = not a box
+FLOOR_SIZE      = 14
 
 ; Compare two 12.4 values: carry set if first >= second. Changes A
 .macro  Compare16 first, second
@@ -96,12 +117,51 @@ columnLoop:
     inc     tempZP
     cmp     floors+FLOOR_COLS+1,x
     bne     columnLoop
+
+    lda     floors+FLOOR_BASE,x
+    beq     nextFloor
+    ldy     floors+FLOOR_ROWNUM,x
+sideLoop:
+    iny
+    tya
+    cmp     floors+FLOOR_BASE,x
+    beq     nextFloor
+    sty     temp2ZP
+    lda     rowLo,y
+    sta     screenPtr
+    lda     rowHi,y
+    clc
+    adc     drawPage
+    sta     screenPtr+1
+    lda     floors+FLOOR_COLS,x
+    ldy     #$01                ; leftmost pixel
+    jsr     drawSide
+    lda     floors+FLOOR_COLS+1,x
+    ldy     #$40                ; rightmost
+    jsr     drawSide
+    ldy     temp2ZP
+    bne     sideLoop            ; always
+
+nextFloor:
     txa
     clc
     adc     #FLOOR_SIZE
     tax
     bne     floorLoop           ; always
 done:
+    rts
+
+; A = column, Y = pixels
+drawSide:
+    sty     tempZP
+    lsr                         ; even columns are in aux
+    tay
+    lda     tempZP
+    bcs     :+
+    sta     RAMWRTON
+:
+    sta     (screenPtr),y
+    sta     RAMWRTOFF
     rts
 
 clear:
@@ -128,7 +188,8 @@ clear:
 ; findFloor
 ;
 ; He just moved down from prevY to runnerY: if that reached a floor, return
-; carry set, with him on it (runnerY and floorIndex)
+; carry set, with him on it (runnerY and floorIndex). The first one in the list
+; counts, so boxes come before the floors they're on
 ;-----------------------------------------------------------------------------
 .proc   findFloor
     ldx     firstFloor
@@ -185,51 +246,204 @@ off:
 ;-----------------------------------------------------------------------------
 ; checkEdges
 ;
-; He just moved along the floor from prevX to runnerX. Running: return carry
-; set if he's gone off the edge. Any other move stops WALK_MARGIN before it,
-; or if he was already closer than that, gets no closer
+; He just moved along the floor from prevX to runnerX. Boxes stop him (except
+; during the vault). Running: return carry set if he's gone off the edge. Any
+; other move stops WALK_MARGIN before it, or if he was already closer than
+; that, gets no closer
 ;-----------------------------------------------------------------------------
 .proc   checkEdges
+    lda     moveIndex
+    cmp     #MOVE_VAULT
+    beq     edges
+    lda     runnerY
+    sta     prevY
+    lda     runnerY+1
+    sta     prevY+1
+    lda     #BOX_WALK
+    jsr     limitBoxes
     ldx     floorIndex
     lda     moveIndex
     cmp     #MOVE_RUN
     beq     overFloor
     cmp     #MOVE_RLAND
     beq     overFloor
-
-    Compare16 {floors+FLOOR_WALKRIGHT,x}, runnerX
-    bcs     checkLeft
-    Compare16 {floors+FLOOR_WALKRIGHT,x}, prevX
-    bcs     stopRight
-    Compare16 prevX, runnerX
-    bcs     ok                  ; moving away from the edge
-    bcc     stay                ; always
-stopRight:
+edges:
+    ldx     floorIndex
     lda     floors+FLOOR_WALKRIGHT,x
-    ldy     floors+FLOOR_WALKRIGHT+1,x
-    jmp     store
-
-checkLeft:
-    Compare16 runnerX, {floors+FLOOR_WALKLEFT,x}
-    bcs     ok
-    Compare16 prevX, {floors+FLOOR_WALKLEFT,x}
-    bcs     stopLeft
-    Compare16 runnerX, prevX
-    bcs     ok
-stay:
-    lda     prevX
-    ldy     prevX+1
-    jmp     store
-stopLeft:
+    sta     limitX
+    lda     floors+FLOOR_WALKRIGHT+1,x
+    sta     limitX+1
+    jsr     limitRight
     lda     floors+FLOOR_WALKLEFT,x
-    ldy     floors+FLOOR_WALKLEFT+1,x
-store:
-    sta     runnerX
-    sty     runnerX+1
-ok:
+    sta     limitX
+    lda     floors+FLOOR_WALKLEFT+1,x
+    sta     limitX+1
+    jsr     limitLeft
     clc
     rts
 .endproc
+
+;-----------------------------------------------------------------------------
+; limitRight / limitLeft
+;
+; He just moved from prevX to runnerX. Stop him at limitX, or if he was
+; already past it, get no further. Carry set if that moved him. Keeps X
+;-----------------------------------------------------------------------------
+.proc   limitRight
+    Compare16 limitX, runnerX
+    bcs     moveOK
+    Compare16 limitX, prevX
+    bcs     moveToLimit
+    Compare16 prevX, runnerX
+    bcs     moveOK              ; moving away
+    bcc     moveBack            ; always
+.endproc
+
+.proc   limitLeft
+    Compare16 runnerX, limitX
+    bcs     moveOK
+    Compare16 prevX, limitX
+    bcs     moveToLimit
+    Compare16 runnerX, prevX
+    bcs     moveOK
+    ; fall through
+.endproc
+
+moveBack:
+    lda     prevX
+    ldy     prevX+1
+    jmp     setX
+moveToLimit:
+    lda     limitX
+    ldy     limitX+1
+setX:
+    sta     runnerX
+    sty     runnerX+1
+    sec
+    rts
+moveOK:
+    clc
+    rts
+
+;-----------------------------------------------------------------------------
+; limitBoxes
+;
+; He just moved from prevX to runnerX, with his feet at prevY: stop him A
+; (12.4) from any box that's level with them. Returns A (and Z): 0 = nothing
+; in the way
+;-----------------------------------------------------------------------------
+.proc   limitBoxes
+    sta     boxMargin
+    lda     #0
+    sta     boxHit
+    lda     prevY+1             ; whole rows
+    sta     temp2ZP
+    lda     prevY
+    .repeat 4
+    lsr     temp2ZP
+    ror
+    .endrepeat
+    sta     tempZP
+
+    ldx     firstFloor
+boxLoop:
+    lda     floors+FLOOR_ROWNUM,x
+    beq     done
+    lda     tempZP
+    cmp     floors+FLOOR_BASE,x
+    bcs     next                ; not a box, or he's below it
+    Compare16 {floors+FLOOR_TOP,x}, prevY
+    bcs     next                ; above it
+    Compare16 {floors+FLOOR_LEFT,x}, prevX
+    bcc     rightSide
+
+    lda     floors+FLOOR_LEFT,x
+    sec
+    sbc     boxMargin
+    sta     limitX
+    lda     floors+FLOOR_LEFT+1,x
+    sbc     #0
+    sta     limitX+1
+    jsr     limitRight
+    jmp     check
+rightSide:
+    lda     floors+FLOOR_RIGHT,x
+    clc
+    adc     boxMargin
+    sta     limitX
+    lda     floors+FLOOR_RIGHT+1,x
+    adc     #0
+    sta     limitX+1
+    jsr     limitLeft
+check:
+    bcc     next
+    inc     boxHit
+next:
+    txa
+    clc
+    adc     #FLOOR_SIZE
+    tax
+    bne     boxLoop             ; always
+done:
+    lda     boxHit
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; findBox
+;
+; boxDist = distance (12.4) to the nearest box in front of him on this floor,
+; or at least $7f00 if there isn't one. Keeps X
+;-----------------------------------------------------------------------------
+.proc   findBox
+    txa
+    pha
+    lda     #$7f
+    sta     boxDist+1
+    ldy     floorIndex
+    ldx     firstFloor
+boxLoop:
+    lda     floors+FLOOR_ROWNUM,x
+    beq     done
+    lda     floors+FLOOR_BASE,x
+    cmp     floors+FLOOR_ROWNUM,y
+    bne     next                ; not a box, or not on this floor
+    sec
+    bit     facing
+    bmi     left
+    lda     floors+FLOOR_LEFT,x
+    sbc     runnerX
+    sta     tempZP
+    lda     floors+FLOOR_LEFT+1,x
+    sbc     runnerX+1
+    jmp     :+
+left:
+    lda     runnerX
+    sbc     floors+FLOOR_RIGHT,x
+    sta     tempZP
+    lda     runnerX+1
+    sbc     floors+FLOOR_RIGHT+1,x
+:
+    bmi     next                ; behind him
+    sta     temp2ZP
+    Compare16 tempZP, boxDist
+    bcs     next                ; there's a nearer one
+    lda     tempZP
+    sta     boxDist
+    lda     temp2ZP
+    sta     boxDist+1
+next:
+    txa
+    clc
+    adc     #FLOOR_SIZE
+    tax
+    bne     boxLoop             ; always
+done:
+    pla
+    tax
+    rts
+.endproc
+.assert temp2ZP = tempZP+1, error, "findBox uses them as a word"
 
 ;-----------------------------------------------------------------------------
 ; atEdge
@@ -256,12 +470,20 @@ firstFloor:     .byte   0               ; list in use: VIEWER_FLOORS, ROOM_FLOOR
 floorIndex:     .byte   0               ; floor he's on (playing)
 prevX:          .word   0               ; before the last move
 prevY:          .word   0
+limitX:         .word   0               ; limitRight, limitLeft
+boxMargin:      .byte   0               ; limitBoxes
+boxHit:         .byte   0
+boxDist:        .word   0               ; findBox
 
 ;-----------------------------------------------------------------------------
 ; Floors
 ;
 ; Either jump gets him onto a floor up to 16 rows higher. On the level, a
 ; running jump is 46 pixels long (6 1/2 columns)
+;
+; Boxes: 2 columns wide, and first in the list. The vault needs about 7 columns
+; of clear floor on both sides. Don't put one where he could jump up into it
+; from below
 ;-----------------------------------------------------------------------------
 
 floors:
@@ -271,6 +493,11 @@ VIEWER_FLOORS   = * - floors
     .byte   0
 
 ROOM_FLOORS     = * - floors
+    Box     150, 44, 45
+    Box     184, 18, 19
+    Box     184, 40, 41
+    Box     112, 40, 41
+ROOM_START      = * - floors
     Floor   150,  0, 29         ; main floor: he starts here
     Floor   150, 34, 69         ; across the pit
     Floor   184,  0, 79         ; bottom. It must go right across

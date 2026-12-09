@@ -26,7 +26,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   down on the rope traverse = let go).
 - `src/player.asm` is playing: joystick and keyboard, and which move comes next.
 - `src/sound.asm` is the sound effects.
-- `src/room.asm` is the test room: the list of floors, drawing them, landing and edges.
+- `src/room.asm` is the test room: the list of floors and boxes, drawing them, landing, edges and collisions.
 - `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
 - `disk/` has the blank ProDOS template (volume `/DHGRUNNER`) and the built `dhgrunner.dsk`. `build/` is not in git.
 
@@ -171,7 +171,7 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 
 - **Built:** left/right runs, with **button 1 held = careful walk** (the user tried it the other way round and changed it:
   he mostly runs, and run + jump should be easy). Also closed-apple, and the arrow keys work without a joystick. Running the other way triggers the turnaround; from a walk or stand it's the pivot.
-- Button 0 (or open-apple): jump. **Built:** standing or walking = standing jump, running = running jump. Not yet: box ahead = kong vault; wall ahead = wall run.
+- Button 0 (or open-apple): jump. **Built:** standing or walking = standing jump, running = running jump, box ahead = kong vault. Not yet: wall ahead = wall run.
 - Up: grab or climb (ledge climb or short mantle depending on wall height; climbs ropes).
 - Down: slide while running; drop from a ledge or rope; held on landing = roll.
 - Let go: **built**, a run brakes first. After about 3 s he goes to Idle 1 or 2 at random, with a random pause first.
@@ -203,7 +203,7 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - Sounds start with a step: `"sound": "skid"` on a frame in the pose data (and the preview). To add one: a name in `SOUNDS`
   in `exportPoses.py` and a column in the tables in `sound.asm`, in the same order. At most 7 can be started by steps;
   code can call `playSound` with any.
-- So far: step, runstep, skid (stop and turnaround), land, jump. The user likes the first four as they are: don't retune them.
+- So far: step, runstep, skid (stop and turnaround), land, jump, hand (hands on something solid). The user likes the first four as they are: don't retune them.
 - **Add sounds along with each new sequence** (the user asked for this).
 
 ## Jumping
@@ -219,10 +219,22 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 
 ## Test room
 
-- Everything is a floor so far: a line he goes through on the way up and lands on on the way down. No walls yet.
-  `Floor row, left, right` in `room.asm`, with the ends in columns of 7 pixels. The bottom floor must go right across.
+- A floor is a line he goes through on the way up and lands on on the way down. `Floor row, left, right` in `room.asm`,
+  with the ends in columns of 7 pixels. The bottom floor must go right across. No walls yet.
+- A box (`Box row, left, right`, row = the line it stands on) is a floor with solid sides, 6 rows high and 2 columns wide,
+  the size the vault is drawn for. Boxes go first in the list, need about 7 columns of clear floor on both sides, and
+  mustn't be where he could jump up into one from below.
 - He is on a floor while his hips are between its ends. Running goes off the edge (`runOff`). Every other move stops
   `WALK_MARGIN` before it (`checkEdges`), so braking and turning near an edge are safe too.
+
+### Vault
+
+- Jump while running at a box, or pushing towards it from a walk or stand, vaults it if it's within `VAULT_RANGE`.
+  Further away it's a running jump. Without jump he stops beside it.
+- Takeoff and Dive move him the same distance every game frame (`moveVault`) to the exact spot where his hands land on the
+  box, wherever he started. From Plant on, the steps' own dx/dy take over. In the viewer and preview the drawn dx is used for
+  all of it, and he goes back about 11 pixels between Dive and Plant.
+- The same idea (glide to an exact spot, then play the drawn motion) should suit the climb, mantle and wall run.
 
 ## Falling (decided)
 
@@ -253,6 +265,6 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 ## Next steps
 
-1. Walls and boxes in the room, and the moves for them (vault, climb, mantle, wall run, slide), ropes, joystick up/down,
+1. Walls and overhangs in the room, and the moves for them (climb, mantle, wall run, slide), ropes, joystick up/down,
    and HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s.
 2. Bake endpoints from angles and bone lengths at level start.

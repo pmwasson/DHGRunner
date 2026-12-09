@@ -393,6 +393,7 @@ quitParams:
     bit     playing
     bpl     :+
     jsr     chooseMove
+    jsr     moveVault
 :
     bit     dropState
     bpl     :+
@@ -409,7 +410,9 @@ quitParams:
     bpl     :+
     cpx     #MOVE_JUMP          ; still on the floor: the end of the crouch
     jeq     takeOff
-    bne     move                ; always
+    jsr     inVaultDive
+    bcc     moveDown            ; moveVault is moving him forward
+    bcs     move                ; always
 :
     lda     moveLoops,x
     bpl     move                ; one-shot: always moves
@@ -451,6 +454,7 @@ moveY:
     jsr     checkEdges
     jcs     runOff
 :
+moveDown:
     ldy     #STEP_DY
     clc
     lda     (stepPtr),y
@@ -645,6 +649,10 @@ done:
 ; fallSpeed (negative on the way up), and land on any floor he reaches
 ;-----------------------------------------------------------------------------
 .proc   fall
+    lda     runnerX
+    sta     prevX
+    lda     runnerX+1
+    sta     prevX+1
     lda     airSpeed
     beq     moveY
     bit     facing
@@ -691,6 +699,14 @@ fastest:
     adc     runnerY+1
     sta     runnerY+1
 
+    lda     airSpeed
+    beq     :+
+    lda     #0
+    jsr     limitBoxes
+    beq     :+
+    lda     #0                  ; ran into the side of a box: straight down
+    sta     airSpeed
+:
     bit     fallSpeed
     bmi     done                ; going up
     jsr     findFloor

@@ -90,10 +90,10 @@ soundNoise:     .byte   0
 
 ; step: soft tick, walking. runstep: a bit louder (longer) and sharper.
 ; skid: a scrape that drops as he slows down. land: ~800Hz falling thud.
-; jump: ~1.4KHz rising
-;                       step    runstep skid    land    jump
-soundPitchTable:.byte   150,    110,    30,     120,    60
-soundSlideTable:.byte   0,      10,     5,      8,      <-3
-soundTicksTable:.byte   1,      2,      14,     4,      10
-soundNoiseTable:.byte   31,     31,     63,     0,      0
+; jump: ~1.4KHz rising. hand: a short slap, hands on something solid
+;                       step    runstep skid    land    jump    hand
+soundPitchTable:.byte   150,    110,    30,     120,    60,     90
+soundSlideTable:.byte   0,      10,     5,      8,      <-3,    12
+soundTicksTable:.byte   1,      2,      14,     4,      10,     3
+soundNoiseTable:.byte   31,     31,     63,     0,      0,      15
 .assert * - soundNoiseTable = SOUND_COUNT, error, "sound tables don't match exportPoses.py"

@@ -50,7 +50,7 @@ STEP_SWAP = 0x80        # step: pose with near and far limbs swapped
 STEP_EXIT = 0x80        # step: can be interrupted ("exit" in the pose data)
 STEP_TICKS = 0x0F       # step: duration
 STEP_SOUND = 0x70       # step: sound
-SOUNDS = ("step", "runstep", "skid", "land", "jump")    # 1.. (up to 7), in sound.asm's order
+SOUNDS = ("step", "runstep", "skid", "land", "jump", "hand")    # 1.. (up to 7), in sound.asm's order
 MAX_POSES = 85          # setPose works out pose * 3 in a byte
 
 
