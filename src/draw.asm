@@ -7,7 +7,7 @@
 ; it can switch banks at any point and execution carries on in the other
 ; copy. A line is walked once: every 7 pixels it crosses into the other bank
 ; (CrossBank) and keeps going. The code is identical in both banks; only
-; BankTables differ, which is how a copy knows where it is.
+; nextBank differs, which is how a copy knows where it is.
 ;
 ; While drawing, Y = byte column (x / 14) and X = 1..7, the pixel in this
 ; bank's byte. bitMask is 0 for X = 0 and 8, which means: cross first.
@@ -308,6 +308,11 @@ headBytes:
 ;
 ; Carry is clear all the way around both loops: the add didn't carry, or the
 ; subtract after it borrowed, and nothing else changes it
+;
+; Dither is every other pixel along the line, starting with the first, so it
+; doesn't depend on where he is and can't flicker as he moves. lineMask is the
+; pixels allowed: every other column for a flat line (the other pattern after
+; crossing, 7 pixels on), every other row for a steep one
 ;-----------------------------------------------------------------------------
 
 .macro  PlotPixel dither, cross
@@ -331,9 +336,9 @@ skip:
 .endif
 .endmacro
 
-.macro  StepY dither
+.macro  StepY flip
     NextRow
-.if dither
+.if flip
     lda     lineMask
     eor     #$7f
     sta     lineMask
@@ -342,7 +347,7 @@ skip:
 
 ; Off the side of this bank's byte: carry on at the near side of the next
 ; byte, in the other bank
-.macro  CrossBank left, dither
+.macro  CrossBank left, flip
     .local  sameColumn
     ldx     nextBank
     SetBank
@@ -357,7 +362,7 @@ sameColumn:
 sameColumn:
     ldx     #1
 .endif
-.if dither
+.if flip
     lda     lineMask
     eor     #$7f                ; 7 pixels on is the other pattern
     sta     lineMask
@@ -379,7 +384,7 @@ loop:
 step:
     sbc     lineDX
     sta     lineErr
-    StepY   dither
+    StepY   0
     jmp     loop
 cross:
     CrossBank left, dither
@@ -406,7 +411,7 @@ step:
     StepX   left
     jmp     loop
 cross:
-    CrossBank left, dither
+    CrossBank left, 0
     jmp     loop
 done:
     rts
@@ -453,7 +458,6 @@ done:
     lda     lineDY
 :
     sta     lineDY
-    stx     lineTop
 
     ; Horizontal distance and direction
     lda     jointX,y
@@ -493,7 +497,14 @@ flatLeft:
     FlatLine 1, 0
 
 flatDither:
-    jsr     initDither
+    txa
+    lsr                         ; carry = odd, pixels 1, 3, 5, 7
+    lda     #$55
+    bcs     :+
+    lda     #$2a
+:
+    sta     lineMask
+    clc
     bit     lineLeft
     bmi     flatDitherLeft
     FlatLine 0, 1
@@ -512,28 +523,14 @@ steepLeft:
     SteepLine 1, 0
 
 steepDither:
-    jsr     initDither
+    lda     #$7f
+    sta     lineMask
     bit     lineLeft
     bmi     steepDitherLeft
     SteepLine 0, 1
 steepDitherLeft:
     SteepLine 1, 1
 
-; Dither is the pixels where x + y is even, which is one pattern per row in
-; each bank. Keeps X and Y, returns carry clear
-initDither:
-    stx     tempZP
-    ldx     lineTop
-    lda     jointRow,x
-    lsr                         ; carry = odd row
-    ldx     tempZP
-    lda     ditherEven
-    bcc     :+
-    eor     #$7f
-    clc
-:
-    sta     lineMask
-    rts
 
 .endproc
 
@@ -586,10 +583,8 @@ headWide:                       ; #######
 
 bankTables:
 nextBank:       .byte   1       ; the other bank, for SetBank
-ditherEven:     .byte   $2a     ; dither pattern on even rows
 
 .segment "AUXDATA"
 auxTables:
                 .byte   0
-                .byte   $55
 AUX_TABLES_SIZE = * - auxTables

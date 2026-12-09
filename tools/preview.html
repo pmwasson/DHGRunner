@@ -155,7 +155,7 @@ const anims={
   {name:"Takeoff",free:true,sound:"jump",dx:-10,lean:20,hip_y:0,air:0,n_thigh:-35,n_shin:-50,f_thigh:70,f_shin:0,n_uarm:60,n_farm:100,f_uarm:-50,f_farm:-10},
   {name:"Flight split",hold:2,dx:-4,lean:15,hip_y:0,air:7,n_thigh:-45,n_shin:-80,f_thigh:75,f_shin:30,n_uarm:70,n_farm:110,f_uarm:-60,f_farm:-30},
   {name:"Leg cycle",dx:2,lean:10,hip_y:0,air:7,n_thigh:40,n_shin:-40,f_thigh:20,f_shin:-30,n_uarm:115,n_farm:135,f_uarm:30,f_farm:60},
-  {name:"Reach",dx:8,lean:5,hip_y:0,air:5,n_thigh:60,n_shin:30,f_thigh:-25,f_shin:-60,n_uarm:-30,n_farm:10,f_uarm:70,f_farm:110},
+  {name:"Reach",hold:2,dx:8,lean:5,hip_y:0,air:5,n_thigh:60,n_shin:30,f_thigh:-25,f_shin:-60,n_uarm:-30,n_farm:10,f_uarm:70,f_farm:110},
   {name:"Land",sound:"land",hold:2,dx:12,lean:25,hip_y:0,air:0,n_thigh:40,n_shin:-5,f_thigh:-15,f_shin:-70,n_uarm:-30,n_farm:40,f_uarm:50,f_farm:90}]},
  roll:{note:"Drop from a height, absorb, and roll forward over the shoulder to come up running. Roll frames rotate one tucked pose and rest its lowest point on the ground.",frames:(()=>{
   const T={hip_y:0,air:0,lean:30,n_thigh:100,n_shin:-10,f_thigh:95,f_shin:-15,n_uarm:90,n_farm:150,f_uarm:85,f_farm:145};
@@ -290,11 +290,13 @@ const bones=s=>[["hip",s+"_knee"],[s+"_knee",s+"_foot"],["shoulder",s+"_elbow"],
 const PX=(4/560)/(3/192),XS=1/PX,W=88;let H=40;
 let OX=0,OY=0; // preview-only drift for moves that travel (OX sideways, OY up/down)
 const toDHR=([x,y])=>[(x-20+OX)*XS+W/2,y+OY];
-const PAT={solid:()=>true,dither:(x,y)=>(x+y)%2===0,ghost:(x,y)=>(x+2*y)%4===0};
-function line(ctx,a,b,pat){ // Bresenham in DHR pixel space
-  let[x0,y0]=toDHR(a).map(Math.round),[x1,y1]=toDHR(b).map(Math.round);
+// n = pixels along the line, so a dithered limb looks the same wherever it is
+const PAT={solid:()=>true,dither:(x,y,n)=>n%2===0,ghost:(x,y)=>(x+2*y)%4===0};
+function line(ctx,a,b,pat){ // Bresenham in DHR pixel space, always drawn downward
+  let[x0,y0]=toDHR(a).map(Math.round),[x1,y1]=toDHR(b).map(Math.round),n=0;
+  if(y0>y1)[x0,y0,x1,y1]=[x1,y1,x0,y0];
   const dx=Math.abs(x1-x0),dy=-Math.abs(y1-y0),sx=x0<x1?1:-1,sy=y0<y1?1:-1;let e=dx+dy;
-  for(;;){if(pat(x0,y0))ctx.fillRect(x0,y0,1,1);if(x0===x1&&y0===y1)break;const e2=2*e;if(e2>=dy){e+=dy;x0+=sx}if(e2<=dx){e+=dx;y0+=sy}}
+  for(;;){if(pat(x0,y0,n++))ctx.fillRect(x0,y0,1,1);if(x0===x1&&y0===y1)break;const e2=2*e;if(e2>=dy){e+=dy;x0+=sx}if(e2<=dx){e+=dx;y0+=sy}}
 }
 function figure(ctx,p,ghost){
   const j=solve(p,40),near=ghost?PAT.ghost:PAT.solid,far=ghost?PAT.ghost:(p.front?PAT.solid:PAT.dither); // front-on: both sides solid

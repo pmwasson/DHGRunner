@@ -32,11 +32,11 @@ TURN_START      = 1             ; its first step is the run's Contact: skip it
 ; air should last at least as long as the jump does on level ground, which is
 ; speed / (GRAVITY/2) - 1 game frames: after them he goes to MOVE_FALL
 JUMP_SPEED      = 48            ; standing: 23 game frames, about 16 rows high
-RJUMP_SPEED     = 40            ; running: 19 game frames, about 11 rows high
-RJUMP_FORWARD   = 48            ; and 57 pixels long
+RJUMP_SPEED     = 48            ; running: the same,
+RJUMP_FORWARD   = 32            ; as fast as the run, so 46 pixels long
 JUMP_TAKEOFF    = 1             ; steps: both skip what comes before this
 RJUMP_LAND      = 5
-RUNOFF_FORWARD  = 24            ; running off an edge: as fast as the run
+RUNOFF_FORWARD  = 32            ; running off an edge: as fast as the run
 RUNOFF_STEP     = 3             ; of the running jump: Leg cycle
 LATE_JUMP       = 4             ; game frames he can still jump after running off
 JUMP_BUFFER     = 8             ; game frames a press is remembered for

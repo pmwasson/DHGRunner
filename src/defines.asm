@@ -26,7 +26,7 @@ lineDX          :=  $61     ; absolute
 lineDY          :=  $62
 lineCount       :=  $63     ; pixels left
 lineLeft        :=  $64     ; bit 7 set: the line goes left
-lineMask        :=  $65     ; pixels allowed on this row (dither)
+lineMask        :=  $65     ; pixels allowed (dither)
 lineDither      :=  $66     ; bit 7 set: dither this line
 boneIdx         :=  $67
 ditherFar       :=  $68     ; bit 7 set: dither the far bones
@@ -46,7 +46,6 @@ headMod         :=  $72
 headPtr         :=  $73     ; (word)
 tempZP          :=  $75
 temp2ZP         :=  $76
-lineTop         :=  $77     ; joint the line starts from
 ditherNear      :=  $78     ; bit 7 set: dither the near bones (sides swapped)
 flipX           :=  $79     ; EOR for x offsets: facing
 

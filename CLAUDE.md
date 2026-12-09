@@ -61,7 +61,8 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 
 - About **24 rows tall** on purpose: the 1 MHz 6502 can't push many pixels a frame.
 - **Solid filled head** (an ellipse about 2 rows radius, stretched like everything else), always.
-- Side view: near-side limbs solid, **far-side limbs dithered** (every other pixel, `(x+y)%2`).
+- Side view: near-side limbs solid, **far-side limbs dithered** (every other pixel **along the limb**, not by
+  screen position: `(x+y)%2` made limbs flicker as he moved, and 45 degree ones vanish).
 - Front-on frames (`front: true`, idles and the turnaround pivot): both sides solid.
 
 ### Skeleton (`poses.json` -> `bones`)
@@ -127,7 +128,7 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 - Extra per-frame data:
   - **dx, dy as full 12.4 values (2 bytes each)**: root motion, so the planted foot or gripping hand doesn't
     slide. Same format as the position, so moving is a plain 16-bit add.
-  - **duration** (ticks to hold)
+  - **duration** (ticks to hold; a tick is `POSE_TICKS` = 4 game frames, or `RUN_TICKS` = 3 while running)
   - **bounding box** (for erasing and rough collision)
   - **flags**: which limbs are dithered, and whether this frame is an **exit frame** (can be interrupted)
 - Player position: **12.4 fixed point, 2 bytes per axis** (0-4095 whole pixels covers 560 wide with room to
@@ -154,9 +155,10 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 - **Walk each line once, switching banks mid-line.** Every 7 pixels the line crosses into the other bank:
   `CrossBank` flips RAMRD/RAMWRT and execution carries on in the other copy. All line state is in registers or
   zero page, so nothing is mirrored but code and tables. (The first version drew every line twice, once per bank.)
-- The code is identical in both banks; only `BankTables` (2 bytes) differ. Y = x / 14, X = 1..7 is the pixel in this
+- The code is identical in both banks; only `nextBank` (1 byte) differs. Y = x / 14, X = 1..7 is the pixel in this
   bank's byte, and `bitMask` is 0 at X = 0 and 8, so a crossing is found by the plot itself with no extra test.
-- There are 8 line loops: flat/steep, right/left, solid/dithered. Dither is one pattern per row in each bank.
+- There are 8 line loops: flat/steep, right/left, solid/dithered. Dither is every other column
+  (flat) or row (steep), starting with the line's first pixel.
   The head is always 4 rows (5, 7, 7, 5 pixels).
 - `restoreBox` erases him by copying his box back from the scenery in aux, so anything can be behind him. It runs in aux,
   both banks in one trip down the rows, one unrolled loop per width. Scenery is drawn once, by `setUpScene`.
@@ -208,7 +210,8 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 
 - While `dropState` is `DROP_FALLING`, steps only give the poses: `fall` moves him by `fallSpeed` (signed, gravity) and
   `airSpeed` (forward), and he lands on any floor he reaches (`findFloor`). The moves' own dx/dy are only used in the viewer.
-- Speeds are constants in `player.asm`. Standing: about 16 rows high. Running: about 11 rows high, 57 pixels long.
+- Speeds are constants in `player.asm`. Both are about 16 rows high. The running jump goes forward at the run's
+  speed (2 pixels a game frame), so jumping is never faster than running, and is 46 pixels long.
   If a jump is made longer, its steps must last as long (`hold`), or he goes to the `fall` loop before landing.
 - A press is remembered for `JUMP_BUFFER` game frames until an exit step. Holding the button doesn't repeat.
 - Running off an edge he can still jump for `LATE_JUMP` game frames, or the press he made just before counts.

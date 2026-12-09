@@ -686,7 +686,8 @@
      "n_uarm": -30,
      "n_farm": 10,
      "f_uarm": 70,
-     "f_farm": 110
+     "f_farm": 110,
+     "hold": 2
     },
     {
      "name": "Land",

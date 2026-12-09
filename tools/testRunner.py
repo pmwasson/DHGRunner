@@ -32,7 +32,7 @@ BUILD = ROOT / "build"
 MOVES = ep.DATA["animations"]
 NAMES = list(MOVES)
 FLOOR_SIZE = 13
-POSE_TICKS = 4
+POSE_TICKS, RUN_TICKS = 4, 3
 KEY_LEFT, KEY_TAB, KEY_DOWN, KEY_RIGHT, KEY_ESC, KEY_SPACE, KEY_F = (
     0x88, 0x89, 0x8A, 0x95, 0x9B, 0xA0, 0xC6)
 
@@ -73,15 +73,18 @@ def save_png(path, pixels, width, height, x_scale=2, y_scale=4):
 # ---------------------------------------------------------------------------
 
 def line(a, b, dither):
-    """preview.html's Bresenham, always drawn downward."""
+    """preview.html's Bresenham, always drawn downward. Dither is every other
+    pixel along the line."""
     (x, y), (x1, y1) = (a, b) if a[1] <= b[1] else (b, a)
     dx, dy = abs(x1 - x), y - y1
     step = 1 if x < x1 else -1
     e = dx + dy
     out = set()
+    on = True
     while True:
-        if not dither or (x + y) % 2 == 0:
+        if on:
             out.add((x, y))
+        on = not (on and dither)
         if (x, y) == (x1, y1):
             return out
         e2 = 2 * e
@@ -130,7 +133,8 @@ def test_draw(program, labels):
             m.main[labels["moveIndex"]] = move
             m.main[labels["stepIndex"]] = step
             m.call(labels["setPose"])
-            assert m.main[labels["poseTimer"]] == POSE_TICKS * frame.get("hold", 1)
+            ticks = RUN_TICKS if name in ("run", "rland") else POSE_TICKS
+            assert m.main[labels["poseTimer"]] == ticks * frame.get("hold", 1)
             for t in range(28):
                 left, page = t >= 14, 1 + t % 2
                 x = 60 + 14 * (case * 37 % 30) + t % 14
@@ -355,10 +359,10 @@ SCRIPT = (
     (LEFT, 30, "walk> pivot> walk<"),
     (RUN_RIGHT, 40, "walk< pivot< run>"),
     (NOTHING, 40, "stop> stand>"),
-    (RUN_RIGHT, 200, "run> stop> stand>"),          # to the right side
-    (RUN_LEFT, 400, "pivot> run< stop< stand<"),    # to the left side
+    (RUN_RIGHT, 150, "run> stop> stand>"),          # to the right side
+    (RUN_LEFT, 310, "pivot> run< stop< stand<"),    # to the left side
     (RUN_RIGHT, 45, "pivot< run>"),
-    (RUN_LEFT, 12, "turn>"),
+    (RUN_LEFT, 12, "run> turn>"),
     (NOTHING, 50, "turn> stand<"),                  # let go during the turn
     (NOTHING, 500, None),                           # goes to the idles
     (LEFT, 20, "walk<"),
@@ -419,9 +423,9 @@ def test_jumps(program, labels, png):
                 game.skip(24 + wait)
                 seen, path = jump(game, 45)
                 assert [s for s in seen if s != "run"] == ["rjump", "rland"] and seen[-1] == "run", seen
-                check("running", path, 18, (10, 13))
+                check("running", path, 22, (15, 18))
                 flight = [x for m, _, x, _, _ in path if m == "rjump"]
-                assert 50 <= (flight[-1] - flight[0]) * way <= 60, flight
+                assert 40 <= (flight[-1] - flight[0]) * way <= 48, flight
 
                 seen, _ = jump(game, 4)             # let go in the air: stop
                 game.skip(6)
@@ -576,6 +580,14 @@ def test_room(program, labels, png):
     game.skip(5)                        # get running first
     jump(game, 40)
     assert standing_on() == 150, f"from 158: on {game.y + 1}"
+    # The same steps with running jumps
+    for row, x, way, to in ((184, 480, 1, 171), (150, 360, 1, 138), (150, 485, -1, 138),
+                            (138, 440, -1, 125), (125, 405, -1, 112)):
+        put(x, row, way < 0)
+        game.hold(way, True)
+        game.skip(5)
+        seen, _ = jump(game, 34)
+        assert "rjump" in seen and standing_on() == to, f"running jump from {row}: on {game.y + 1}"
     put(225, 112, True)
     game.hold(-1, True)
     game.skip(5)

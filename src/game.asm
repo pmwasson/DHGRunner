@@ -31,6 +31,7 @@
 ;   8000-BFFF   Aux: the scenery without the runner (SCENE_MAIN, SCENE_AUX)
 
 POSE_TICKS      = 4             ; game frames (1/30 s) per animation tick
+RUN_TICKS       = 3             ; the same for running
 FLOOR_ROW       = 120           ; viewer: where the feet rest
 GROUND_ROW      = FLOOR_ROW+1   ; the line below them
 LOWER_ROW       = 180           ; the line he lands on after letting go of the rope
@@ -570,15 +571,26 @@ done:
     lda     (stepPtr),y
     and     #STEP_TICKS
     tax
+    ldy     #POSE_TICKS
+    lda     moveIndex
+    cmp     #MOVE_RUN
+    beq     :+
+    cmp     #MOVE_RLAND
+    bne     :++
+:
+    ldy     #RUN_TICKS
+:
+    sty     tempZP
     lda     #0
     clc
 :
-    adc     #POSE_TICKS
+    adc     tempZP
     dex
     bne     :-
     sta     poseTimer
 
-    lda     (stepPtr),y         ; STEP_HOLD
+    ldy     #STEP_HOLD
+    lda     (stepPtr),y
     and     #STEP_SOUND
     beq     :+
     lsr

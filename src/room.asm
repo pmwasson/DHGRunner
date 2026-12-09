@@ -260,8 +260,8 @@ prevY:          .word   0
 ;-----------------------------------------------------------------------------
 ; Floors
 ;
-; A standing jump gets him onto a floor up to 16 rows higher, a running jump
-; about 10 rows and, on the level, across about 57 pixels (8 columns)
+; Either jump gets him onto a floor up to 16 rows higher. On the level, a
+; running jump is 46 pixels long (6 1/2 columns)
 ;-----------------------------------------------------------------------------
 
 floors:
@@ -272,13 +272,13 @@ VIEWER_FLOORS   = * - floors
 
 ROOM_FLOORS     = * - floors
     Floor   150,  0, 29         ; main floor: he starts here
-    Floor   150, 36, 69         ; across the pit
+    Floor   150, 34, 69         ; across the pit
     Floor   184,  0, 79         ; bottom. It must go right across
     Floor   171, 70, 79         ; way back up at the right
     Floor   158, 72, 79
     Floor   138, 56, 65         ; up to the top floor
     Floor   125, 50, 59
     Floor   112, 30, 53         ; top floor, with another gap
-    Floor   112,  8, 23
+    Floor   112,  8, 24
     .byte   0
 .assert * - floors < 256 - FLOOR_SIZE, error, "too many floors for a byte index"
