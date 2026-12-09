@@ -9,6 +9,7 @@
 ;   Left / right    run (joystick or arrow keys)
 ;   Button 1        held: walk (or closed-apple)
 ;   Button 0        jump (or open-apple)
+;   Up / down       ropes
 ;
 ; Move viewer
 ;   Left / right    previous / next move
@@ -94,6 +95,7 @@ loop:
 
     lda     #0
     sta     paddleTaps
+    sta     paddleTapsY
     bit     PTRIG               ; start the paddle timer
     jsr     prepareFrame        ; taps it at about 1/3
     jsr     paddleTap           ; about 2/3
@@ -214,9 +216,15 @@ message:
     ldx     #INPUT_LEFT
     cmp     #KEY_LEFT
     beq     :+
-    cmp     #KEY_RIGHT
-    bne     done
     ldx     #INPUT_RIGHT
+    cmp     #KEY_RIGHT
+    beq     :+
+    ldx     #INPUT_UP
+    cmp     #KEY_UP
+    beq     :+
+    cmp     #KEY_DOWN
+    bne     done
+    ldx     #INPUT_DOWN
 :
     stx     keyDir
     rts
@@ -393,6 +401,9 @@ quitParams:
     bit     playing
     bpl     :+
     jsr     chooseMove
+    lda     moveIndex
+    cmp     #MOVE_ROPEUP
+    jeq     climb               ; tail call
     jsr     moveVault
 :
     bit     dropState
@@ -1114,4 +1125,5 @@ rowHi:
 .include "player.asm"
 .include "sound.asm"
 .include "room.asm"
+.include "rope.asm"
 .include "draw.asm"

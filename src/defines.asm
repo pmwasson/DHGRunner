@@ -68,6 +68,7 @@ SPEAKER         := $C030    ; Any access toggles the speaker
 BUTTON0         := $C061    ; Bit 7 set if paddle button 0 is pressed (or open-apple)
 BUTTON1         := $C062    ; Bit 7 set if paddle button 1 is pressed (or closed-apple)
 GC0             := $C064    ; Bit 7 set while the paddle 0 timer is running
+GC1             := $C065    ; the same for paddle 1 (joystick Y)
 SET80VID        := $C00D
 
 ; 2GS
@@ -92,6 +93,7 @@ CMD_QUIT        = $65
 KEY_LEFT        = $88       ; CTRL_H
 KEY_TAB         = $89       ; CTRL_I
 KEY_DOWN        = $8A       ; CTRL_J
+KEY_UP          = $8B       ; CTRL_K
 KEY_RIGHT       = $95       ; CTRL_U
 KEY_ESC         = $9B
 KEY_SPACE       = $A0

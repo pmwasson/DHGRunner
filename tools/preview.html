@@ -209,7 +209,7 @@ const anims={
   const r=Math.PI/180,hy=(u,f)=>-4*(Math.cos(u*r)+Math.cos(f*r)),G=hy(150,160)-hy(30,160),X=22,Y=20,base={hip_y:0,air:0,lean:0};
   // The legs swap sides with the hands, so each second half is the first with the sides swapped.
   const legs=(a,b,t)=>({[a+"_thigh"]:t[0],[a+"_shin"]:t[1],[b+"_thigh"]:t[2],[b+"_shin"]:t[3]}),clamp=[70,-20,62,-28],push=[30,10,22,2];
-  const reach=(hi,name)=>{const lo=hi==="n"?"f":"n";return{...base,...legs(hi,lo,clamp),name,anchor:lo+"_hand",ax:X,ay:Y,[hi+"_uarm"]:150,[hi+"_farm"]:160,[lo+"_uarm"]:30,[lo+"_farm"]:160}};
+  const reach=(hi,name)=>{const lo=hi==="n"?"f":"n";return{...base,...legs(hi,lo,clamp),name,sound:"rope",anchor:lo+"_hand",ax:X,ay:Y,[hi+"_uarm"]:150,[hi+"_farm"]:160,[lo+"_uarm"]:30,[lo+"_farm"]:160}};
   const pull=(gr,name)=>{const fr=gr==="n"?"f":"n";return{...base,...legs(gr,fr,push),name,anchor:gr+"_hand",ax:X,ay:Y,[gr+"_uarm"]:30,[gr+"_farm"]:160,[fr+"_uarm"]:140,[fr+"_farm"]:150}};
   const fr=[reach("n","Reach: near hand high"),pull("n","Pull up"),reach("f","Reach: far hand high"),pull("f","Pull up")];
   // Vertical travel so gripping hands stay put: each pull raises him by G.

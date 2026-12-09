@@ -26,6 +26,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   down on the rope traverse = let go).
 - `src/player.asm` is playing: joystick and keyboard, and which move comes next.
 - `src/sound.asm` is the sound effects.
+- `src/rope.asm` is hanging ropes: grabbing, climbing, sliding and leaping off.
 - `src/room.asm` is the test room: the list of floors and boxes, drawing them, landing, edges and collisions.
 - `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
 - `disk/` has the blank ProDOS template (volume `/DHGRUNNER`) and the built `dhgrunner.dsk`. `build/` is not in git.
@@ -172,13 +173,14 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 - **Built:** left/right runs, with **button 1 held = careful walk** (the user tried it the other way round and changed it:
   he mostly runs, and run + jump should be easy). Also closed-apple, and the arrow keys work without a joystick. Running the other way triggers the turnaround; from a walk or stand it's the pivot.
 - Button 0 (or open-apple): jump. **Built:** standing or walking = standing jump, running = running jump, box ahead = kong vault. Not yet: wall ahead = wall run.
+- Up/down (joystick or arrow keys): **built** for hanging ropes, see Ropes. Still to come:
 - Up: grab or climb (ledge climb or short mantle depending on wall height; climbs ropes).
 - Down: slide while running; drop from a ledge or rope; held on landing = roll.
 - Let go: **built**, a run brakes first. After about 3 s he goes to Idle 1 or 2 at random, with a random pause first.
 
 ### Reading the joystick cheaply
 
-**As built** (3 zones, X only): the timer is started just before `prepareFrame`, whose time hardly varies, and tapped
+**As built** (3 zones, X and Y together): the timer is started just before `prepareFrame`, whose time hardly varies, and tapped
 partway through it and after it, at about 91 and 160 of 255. If `prepareFrame` changes length, check the taps
 (`testRunner.py play` prints them) and adjust `PADDLE_JOINT`. PREAD is used once at startup to see if there is a joystick.
 
@@ -203,7 +205,7 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - Sounds start with a step: `"sound": "skid"` on a frame in the pose data (and the preview). To add one: a name in `SOUNDS`
   in `exportPoses.py` and a column in the tables in `sound.asm`, in the same order. At most 7 can be started by steps;
   code can call `playSound` with any.
-- So far: step, runstep, skid (stop and turnaround), land, jump, hand (hands on something solid). The user likes the first four as they are: don't retune them.
+- So far: step, runstep, skid (stop and turnaround), land, jump, hand (hands on something solid), rope. That's all 7 that steps can start: another needs a bit from the duration. The user likes the first four as they are: don't retune them.
 - **Add sounds along with each new sequence** (the user asked for this).
 
 ## Jumping
@@ -236,6 +238,14 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   all of it, and he goes back about 11 pixels between Dive and Plant.
 - The same idea (glide to an exact spot, then play the drawn motion) should suit the climb, mantle and wall run.
 
+### Ropes
+
+- `Rope column, top, bottom` in `rope.asm`. Up next to a rope grabs it, from the floor (at an exit step) or any time in the air.
+  Down grabs too, but only in the air. After letting go he can't grab again until up and down are released.
+- On it: up climbs with the drawn motion, **down slides** (the user prefers it to climbing down), left/right flip him to the
+  other side, jump lets go, or leaps that way with left/right held. He stops at both ends. Sliding onto a floor gets him off.
+- He can climb until his feet are 25 to 32 rows below the top, so a floor to leap to can be about that far down.
+
 ## Falling (decided)
 
 - **No dying and no fall damage.** A long drop costs time instead: he holds the roll's Impact crouch longer.
@@ -249,6 +259,15 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   (the climb backwards), and down again lets go. An edge wobble is a possible extra.
 - Built so far: the rope drop in the viewer, running off edges, and the walk stopping at them. Not yet: the long-drop crouch,
   the roll and lowering himself from an edge (they need joystick up/down).
+
+## Game idea (the user's, not built yet)
+
+- Each screen is an obstacle course with an **exit to reach within a time limit**. Stepping on a **button at the start opens
+  the exit and starts the timer**. If time runs out the exit closes, but he can keep practising and go back to the button.
+  **Space** restarts the level. Later levels have several buttons to press in order.
+- Suggested by Claude, not decided: the exit is a door that slides shut as the timer (so he can slide under it at the last
+  moment), buttons are floor plates, and the next button to press is drawn solid.
+- This means fixed screens, like option 1 below.
 
 ## Game structure (still weighing both)
 
@@ -265,6 +284,6 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 ## Next steps
 
-1. Walls and overhangs in the room, and the moves for them (climb, mantle, wall run, slide), ropes, joystick up/down,
+1. Walls and overhangs in the room, and the moves for them (climb, mantle, wall run, slide), the rope traverse,
    and HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s.
 2. Bake endpoints from angles and bone lengths at level start.

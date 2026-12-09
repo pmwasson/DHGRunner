@@ -91,16 +91,15 @@ FLOOR_SIZE      = 14
     jsr     clear               ; aux
     sta     RAMWRTOFF
 
+    bit     playing
+    bpl     :+
+    jsr     drawRopes
+:
     ldx     firstFloor
 floorLoop:
     ldy     floors+FLOOR_ROWNUM,x
     beq     done
-    lda     rowLo,y
-    sta     screenPtr
-    lda     rowHi,y
-    clc
-    adc     drawPage
-    sta     screenPtr+1
+    jsr     setRow
     lda     floors+FLOOR_COLS,x
     sta     tempZP
 columnLoop:
@@ -127,18 +126,13 @@ sideLoop:
     cmp     floors+FLOOR_BASE,x
     beq     nextFloor
     sty     temp2ZP
-    lda     rowLo,y
-    sta     screenPtr
-    lda     rowHi,y
-    clc
-    adc     drawPage
-    sta     screenPtr+1
+    jsr     setRow
     lda     floors+FLOOR_COLS,x
     ldy     #$01                ; leftmost pixel
-    jsr     drawSide
+    jsr     drawPixels
     lda     floors+FLOOR_COLS+1,x
     ldy     #$40                ; rightmost
-    jsr     drawSide
+    jsr     drawPixels
     ldy     temp2ZP
     bne     sideLoop            ; always
 
@@ -149,19 +143,6 @@ nextFloor:
     tax
     bne     floorLoop           ; always
 done:
-    rts
-
-; A = column, Y = pixels
-drawSide:
-    sty     tempZP
-    lsr                         ; even columns are in aux
-    tay
-    lda     tempZP
-    bcs     :+
-    sta     RAMWRTON
-:
-    sta     (screenPtr),y
-    sta     RAMWRTOFF
     rts
 
 clear:
@@ -181,6 +162,31 @@ clear:
     inc     screenPtr+1
     dex
     bne     :-
+    rts
+.endproc
+
+; Point screenPtr at row Y of page drawPage. Keeps X and Y
+.proc   setRow
+    lda     rowLo,y
+    sta     screenPtr
+    lda     rowHi,y
+    clc
+    adc     drawPage
+    sta     screenPtr+1
+    rts
+.endproc
+
+; Store Y (pixels) in column A (0..79) of the row at screenPtr. Keeps X
+.proc   drawPixels
+    sty     tempZP
+    lsr                         ; even columns are in aux
+    tay
+    lda     tempZP
+    bcs     :+
+    sta     RAMWRTON
+:
+    sta     (screenPtr),y
+    sta     RAMWRTOFF
     rts
 .endproc
 
@@ -507,5 +513,7 @@ ROOM_START      = * - floors
     Floor   125, 50, 59
     Floor   112, 30, 53         ; top floor, with another gap
     Floor   112,  8, 24
+    Floor    62,  6, 22         ; high floors: from the rope
+    Floor    62, 31, 50
     .byte   0
 .assert * - floors < 256 - FLOOR_SIZE, error, "too many floors for a byte index"

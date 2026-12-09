@@ -1401,7 +1401,8 @@
      "n_farm": 160,
      "f_uarm": 30,
      "f_farm": 160,
-     "trav": 0
+     "trav": 0,
+     "sound": "rope"
     },
     {
      "hip_y": 0,
@@ -1437,7 +1438,8 @@
      "f_farm": 160,
      "n_uarm": 30,
      "n_farm": 160,
-     "trav": -6.92820323027551
+     "trav": -6.92820323027551,
+     "sound": "rope"
     },
     {
      "hip_y": 0,

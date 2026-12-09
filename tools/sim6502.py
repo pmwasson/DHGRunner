@@ -1,6 +1,6 @@
 """A small Apple IIe for testing: NMOS 6502 with cycle counts, main/aux memory
 switching (RAMRD, RAMWRT, 80STORE), page flipping, vertical blank, keyboard,
-joystick X and buttons 0 and 1.
+joystick and buttons 0 and 1.
 
 It only has what the runner uses. There is no ROM or ProDOS: the few ROM
 routines the game calls are stubs, and anything unexpected raises BadOpcode.
@@ -55,6 +55,7 @@ class Machine:
         s.key = 0               # KBD: set to key | $80 to press one
         s.key_down = 0          # 1 while any key is held
         s.paddle = paddle       # joystick X, 0..255 (255 = not plugged in)
+        s.paddle_y = 128        # joystick Y
         s.button0 = s.button1 = 0
         s.strobe = -99999       # cycle the paddle timer was started
         s.taps = []             # cycles after that, for each read of paddle 0
@@ -100,6 +101,8 @@ class Machine:
         elif a == 0xC064:
             s.taps.append(s.cy - s.strobe)
             return 0x80 if s.cy - s.strobe < s.paddle * 11 else 0
+        elif a == 0xC065:
+            return 0x80 if s.cy - s.strobe < s.paddle_y * 11 else 0
         elif a == 0xC070:
             s.strobe = s.cy
         return 0

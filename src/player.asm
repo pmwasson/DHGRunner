@@ -7,6 +7,7 @@
 ;   Button 1        held: walk (or closed-apple)
 ;   Button 0        jump (or open-apple): straight up, forward from a run, or
 ;                   vault when heading for a box
+;   Up / down       grab a rope (see rope.asm)
 ;
 ; A move can be interrupted during a step with STEP_EXIT (chooseMove), and
 ; moveEnded picks what follows when one runs out.
@@ -19,6 +20,8 @@ MAX_X           = 527           ; no clipping)
 ; inputState bits (held, not presses)
 INPUT_LEFT      = %00000001
 INPUT_RIGHT     = %00000010
+INPUT_UP        = %00000100
+INPUT_DOWN      = %00001000
 INPUT_JUMP      = %01000000
 INPUT_RUN       = %10000000     ; button 1 is NOT held
 
@@ -75,6 +78,7 @@ DIR_BACK        = 2
     sta     idleCount
     sta     jumpBuffer
     sta     lateJump
+    sta     grabDelay
     ldx     #MOVE_STAND
     jsr     startMove
     lda     #<(ROOM_X*16)
@@ -111,8 +115,9 @@ found:
 ;-----------------------------------------------------------------------------
 ; paddleTap
 ;
-; Count the taps while the paddle 0 timer is still running, so paddleTaps
-; ends as 0 = left, 1 = middle, 2 = right. Keeps X and Y
+; Count the taps while each paddle's timer is still running, so paddleTaps
+; ends as 0 = left, 1 = middle, 2 = right, and paddleTapsY as 0 = up, 1 =
+; middle, 2 = down. Keeps X and Y
 ;
 ; The main loop starts the timer just before prepareFrame, which taps it
 ; partway through its joints (PADDLE_JOINT); the main loop taps it again
@@ -122,6 +127,10 @@ found:
     lda     GC0                 ; bit 7 set while timer still running
     bpl     :+
     inc     paddleTaps
+:
+    lda     GC1
+    bpl     :+
+    inc     paddleTapsY
 :
     rts
 .endproc
@@ -156,12 +165,16 @@ found:
     bpl     :+                  ; no joystick: ignore the paddle
     ldx     paddleTaps
     ora     paddleInput,x
+    ldx     paddleTapsY
+    ora     paddleInputY,x
 :
     sta     inputState
     rts
 
 paddleInput:
     .byte   INPUT_LEFT, 0, INPUT_RIGHT
+paddleInputY:
+    .byte   INPUT_UP, 0, INPUT_DOWN
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -245,7 +258,18 @@ back:
     lda     jumpBuffer
     jne     startJump
 :
-
+    lda     grabDelay           ; let go of a rope?
+    beq     :+
+    lda     inputState
+    and     #INPUT_UP|INPUT_DOWN
+    bne     :+                  ; not until these are released
+    dec     grabDelay
+:
+    bit     dropState
+    bpl     :+
+    lda     #GRAB_AIR
+    jmp     tryGrab             ; tail call: nothing else to do in the air
+:
     ldy     #STEP_HOLD
     lda     (stepPtr),y
     bpl     keep                ; not STEP_EXIT
@@ -253,6 +277,10 @@ back:
     ldx     moveIndex
     lda     jumpBuffer
     jne     startJump
+    lda     #GRAB_FLOOR
+    jsr     tryGrab
+    bcs     keep
+    ldx     moveIndex
     jsr     readDirection       ; (keeps X)
     cmp     #DIR_FORWARD
     beq     forward
@@ -647,7 +675,8 @@ idle:
 
 joystickFound:  .byte   0               ; bit 7
 paddleTaps:     .byte   0               ; 0 = left, 1 = middle, 2 = right
-keyDir:         .byte   0               ; INPUT_LEFT / INPUT_RIGHT
+paddleTapsY:    .byte   0               ; 0 = up, 1 = middle, 2 = down
+keyDir:         .byte   0               ; INPUT_LEFT / RIGHT / UP / DOWN
 inputState:     .byte   0               ; INPUT_*
 jumpBuffer:     .byte   0               ; game frames left to use a press
 vaultSpeed:     .byte   0               ; 1/16 pixels a game frame, signed
