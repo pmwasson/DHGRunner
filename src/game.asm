@@ -6,8 +6,9 @@
 ; Esc quits to ProDOS, Tab switches between
 ;
 ; Playing (player.asm)
-;   Left / right    walk (joystick or arrow keys)
-;   Button 1        held: run (or closed-apple)
+;   Left / right    run (joystick or arrow keys)
+;   Button 1        held: walk (or closed-apple)
+;   Button 0        jump (or open-apple)
 ;
 ; Move viewer
 ;   Left / right    previous / next move
@@ -40,7 +41,7 @@ RIGHT_X         = 512           ; side (multiples of 16: only the high byte is
 TOP_ROW         = 48            ; viewer, climbing: back to the start above this (same)
 
 GRAVITY         = 4             ; added to fallSpeed each game frame (1/16 rows)
-MAX_FALL        = 8*16          ; fastest fall, 8 rows a game frame
+MAX_FALL        = 124           ; fastest fall (fallSpeed is a signed byte)
 
 PADDLE_JOINT    = 4             ; prepareFrame taps the paddle after this joint
 
@@ -263,6 +264,11 @@ letGo:
     bne     done
     lda     #0
     sta     fallSpeed
+    sta     airSpeed
+    lda     #<(LOWER_FLOOR*16)
+    sta     floorY
+    lda     #>(LOWER_FLOOR*16)
+    sta     floorY+1
     lda     #DROP_FALLING
     sta     dropState
     ldx     #MOVE_LETGO
@@ -298,6 +304,10 @@ next:
 .proc   restartMove
     lda     #DROP_NONE
     sta     dropState
+    lda     #<(FLOOR_ROW*16)
+    sta     floorY
+    lda     #>(FLOOR_ROW*16)
+    sta     floorY+1
     lda     #<(START_X*16)
     sta     runnerX
     lda     #>(START_X*16)
@@ -370,8 +380,10 @@ quitParams:
 ; Playing: let the player change the move first (chooseMove).
 ;
 ; Count down the step's time, then move by its root motion and go to the
-; next step. At the end, playing: moveEnded chooses. Viewer: a looping move carries on from where it is and a
-; one-shot move restarts. Letting go of the rope goes let go -> fall (until
+; next step. In the air the steps only give the poses: fall moves him.
+;
+; At the end, playing: moveEnded chooses. Viewer: a looping move carries on
+; from where it is and a one-shot move restarts. Letting go of the rope goes let go -> fall (until
 ; he reaches the floor) -> land -> back on the rope.
 ;
 ; Moves are stored facing right: facing left moves the other way. The
@@ -390,11 +402,17 @@ quitParams:
     beq     :+
     rts
 :
+    bit     dropState
+    jmi     nextStep            ; in the air
     ldx     moveIndex
+    bit     playing
+    bpl     :+
+    cpx     #MOVE_JUMP          ; still on the floor: the end of the crouch
+    jeq     takeOff
+    bne     move                ; always
+:
     lda     moveLoops,x
     bpl     move                ; one-shot: always moves
-    bit     playing
-    bmi     move
     bit     moving
     bpl     nextStep
 move:
@@ -601,30 +619,63 @@ done:
 ;-----------------------------------------------------------------------------
 ; fall
 ;
-; One game frame of falling: speed up, move down, and land on LOWER_FLOOR
+; One game frame in the air: move forward by airSpeed, speed up, move by
+; fallSpeed (negative on the way up), and land on floorY
 ;-----------------------------------------------------------------------------
 .proc   fall
+    lda     airSpeed
+    beq     moveY
+    bit     facing
+    bmi     left
+    clc
+    adc     runnerX
+    sta     runnerX
+    bcc     sides
+    inc     runnerX+1
+    bne     sides               ; always
+left:
+    lda     runnerX
+    sec
+    sbc     airSpeed
+    sta     runnerX
+    bcs     sides
+    dec     runnerX+1
+sides:
+    jsr     checkSides
+
+moveY:
     lda     fallSpeed
+    bmi     :+
     cmp     #MAX_FALL
-    bcs     :+
-    adc     #GRAVITY            ; (carry clear)
+    bcs     fastest
+:
+    clc
+    adc     #GRAVITY
     sta     fallSpeed
+fastest:
+    ldx     #0                  ; sign extend
+    cmp     #$80
+    bcc     :+
+    dex
 :
     clc
     adc     runnerY
     sta     runnerY
-    bcc     :+
-    inc     runnerY+1
-:
-    lda     runnerY             ; reached the floor?
-    cmp     #<(LOWER_FLOOR*16)
-    lda     runnerY+1
-    sbc     #>(LOWER_FLOOR*16)
-    bcc     done
-    lda     #<(LOWER_FLOOR*16)
-    sta     runnerY
-    lda     #>(LOWER_FLOOR*16)
+    txa
+    adc     runnerY+1
     sta     runnerY+1
+
+    lda     runnerY             ; reached the floor?
+    cmp     floorY
+    lda     runnerY+1
+    sbc     floorY+1
+    bcc     done
+    lda     floorY
+    sta     runnerY
+    lda     floorY+1
+    sta     runnerY+1
+    bit     playing
+    jmi     landed              ; tail call
     lda     #DROP_LANDED
     sta     dropState
     ldx     #MOVE_LAND
@@ -1032,7 +1083,9 @@ facing:         .byte   FACE_RIGHT
 playing:        .byte   $80             ; bit 7: playing, clear: move viewer
 moving:         .byte   0               ; bit 7
 dropState:      .byte   DROP_NONE
-fallSpeed:      .byte   0               ; 1/16 rows a game frame
+fallSpeed:      .byte   0               ; 1/16 rows a game frame, signed
+airSpeed:       .byte   0               ; forward in the air, 1/16 pixels a game frame
+floorY:         .word   FLOOR_ROW*16    ; 12.4, where a fall ends
 
 ; Box last drawn on each page (pageRows = 0: none)
 pagePtrLo:      .byte   0,0

@@ -172,7 +172,8 @@
      "n_uarm": 150,
      "n_farm": 160,
      "f_uarm": 140,
-     "f_farm": 150
+     "f_farm": 150,
+     "sound": "jump"
     },
     {
      "name": "Rise",
@@ -215,7 +216,8 @@
      "n_uarm": 100,
      "n_farm": 120,
      "f_uarm": 90,
-     "f_farm": 110
+     "f_farm": 110,
+     "hold": 2
     },
     {
      "name": "Land",
@@ -230,7 +232,8 @@
      "n_uarm": 60,
      "n_farm": 90,
      "f_uarm": 50,
-     "f_farm": 80
+     "f_farm": 80,
+     "sound": "land"
     }
    ]
   },
@@ -635,7 +638,9 @@
      "n_uarm": 60,
      "n_farm": 100,
      "f_uarm": -50,
-     "f_farm": -10
+     "f_farm": -10,
+     "free": true,
+     "sound": "jump"
     },
     {
      "name": "Flight split",
@@ -650,7 +655,8 @@
      "n_uarm": 70,
      "n_farm": 110,
      "f_uarm": -60,
-     "f_farm": -30
+     "f_farm": -30,
+     "hold": 2
     },
     {
      "name": "Leg cycle",
@@ -696,7 +702,8 @@
      "n_uarm": -30,
      "n_farm": 40,
      "f_uarm": 50,
-     "f_farm": 90
+     "f_farm": 90,
+     "sound": "land"
     }
    ]
   },
@@ -1720,7 +1727,8 @@
      "n_uarm": 130,
      "n_farm": 160,
      "f_uarm": -130,
-     "f_farm": -160
+     "f_farm": -160,
+     "free": true
     }
    ]
   },
@@ -1740,7 +1748,8 @@
      "n_uarm": 115,
      "n_farm": 140,
      "f_uarm": -110,
-     "f_farm": -140
+     "f_farm": -140,
+     "free": true
     },
     {
      "name": "Fall: arms out",
@@ -1754,7 +1763,8 @@
      "n_uarm": 88,
      "n_farm": 112,
      "f_uarm": -82,
-     "f_farm": -108
+     "f_farm": -108,
+     "free": true
     }
    ]
   },
@@ -1872,6 +1882,27 @@
      "n_farm": 30,
      "f_uarm": -45,
      "f_farm": -30
+    }
+   ]
+  },
+  "rland": {
+   "note": "Landing from a running jump without stopping: its Land pose, then straight into the run's Down with the front foot staying put.",
+   "frames": [
+    {
+     "name": "Land",
+     "sound": "land",
+     "out": 2.286,
+     "lean": 25,
+     "hip_y": 0,
+     "air": 0,
+     "n_thigh": 40,
+     "n_shin": -5,
+     "f_thigh": -15,
+     "f_shin": -70,
+     "n_uarm": -30,
+     "n_farm": 40,
+     "f_uarm": 50,
+     "f_farm": 90
     }
    ]
   }

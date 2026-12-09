@@ -10,7 +10,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 ## Files
 
 - `tools/poses.json` is the source of truth for animation: bone lengths and every frame's joint angles
-  and placement for all 21 moves (106 frames).
+  and placement for all 22 moves (107 frames).
 - `tools/skeleton.py` is reference forward kinematics in Python. It reads `poses.json` and gives joint
   positions, matching the preview exactly (checked to 1e-14 on every frame). Start the exporter from it.
 - `tools/preview.html` is the interactive preview (open in a browser): plays every move in DHR mono at
@@ -82,7 +82,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 - `dx`: sideways offset for one-shot moves that cross an obstacle.
 - `hold`: how many ticks to show the frame (2 or 3 on crouches, hangs, apexes).
 
-## Moves (21 animations, 106 frames, 69 different poses)
+## Moves (22 animations, 107 frames, 69 different poses)
 
 | Key | Move | Frames | Notes |
 |---|---|---|---|
@@ -107,6 +107,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 | stand | Stand | 1 | Side on; after a while he goes to an idle |
 | stop | Stop | 2 | From a run: the turnaround's Brake, then Stand |
 | pivot | Pivot | 1 | Turning round from a stand or walk: the turnaround's front-on frame. `facing` flips when it ends |
+| rland | Running land | 1 | Running jump's Land, then straight into the run's Down with the front foot staying put |
 
 All frames were checked: no limb goes into a wall or box, below the ground (outside a pit), or off screen.
 Some poses are deliberately identical so moves share them and chain without a jump: the run's Contact is the Approach
@@ -137,9 +138,10 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 - Facing left (`facing` = $FF): `prepareFrame` negates each x offset with an EOR, and the + 1 goes into `anchorMod` once.
   `animate` subtracts dx instead of adding it. The turnaround's last frames are already stored facing the other way,
   so `facing` flips when the move **ends**, not partway through.
-- Total: 69 poses and 106 steps, about 2.5K. At most 85 poses (`findPose` multiplies by 27 with a byte for pose * 3).
+- Total: 69 poses and 107 steps, about 2.5K. At most 85 poses (`findPose` multiplies by 27 with a byte for pose * 3).
 - As built, the exporter writes finished endpoints; baking from angles at level start is not done yet.
-- The root (anchor) is x at the hip, y on the floor. When a hand or foot stays put between two frames, dx/dy
+- The root (anchor) is x at the hip, y on the floor. Pinned poses and poses in the air (`free: true`, or `air` in a one-shot
+  move after its first frame) use hip + leg length instead, so the body follows a smooth arc while the legs tuck. When a hand or foot stays put between two frames, dx/dy
   comes from its rounded offsets, so it doesn't slide even a pixel.
 
 ## Rendering plan
@@ -163,9 +165,9 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 
 ## Controls (proposed, context-sensitive like Prince of Persia)
 
-- **Built:** left/right walks, with **button 1 held = run** (the user's choice; also closed-apple, and the arrow keys work
-  without a joystick). Running the other way triggers the turnaround; from a walk or stand it's the pivot.
-- Button 0: jump. Standing = standing jump; running = running jump; box ahead = kong vault; wall ahead = wall run.
+- **Built:** left/right runs, with **button 1 held = careful walk** (the user tried it the other way round and changed it:
+  he mostly runs, and run + jump should be easy). Also closed-apple, and the arrow keys work without a joystick. Running the other way triggers the turnaround; from a walk or stand it's the pivot.
+- Button 0 (or open-apple): jump. **Built:** standing or walking = standing jump, running = running jump. Not yet: box ahead = kong vault; wall ahead = wall run.
 - Up: grab or climb (ledge climb or short mantle depending on wall height; climbs ropes).
 - Down: slide while running; drop from a ledge or rope; held on landing = roll.
 - Let go: **built**, a run brakes first. After about 3 s he goes to Idle 1 or 2 at random, with a random pause first.
@@ -197,8 +199,17 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - Sounds start with a step: `"sound": "skid"` on a frame in the pose data (and the preview). To add one: a name in `SOUNDS`
   in `exportPoses.py` and a column in the tables in `sound.asm`, in the same order. At most 7 can be started by steps;
   code can call `playSound` with any.
-- So far: step, runstep, skid (stop and turnaround), land. The user likes these as they are: don't retune them.
+- So far: step, runstep, skid (stop and turnaround), land, jump. The user likes the first four as they are: don't retune them.
 - **Add sounds along with each new sequence** (the user asked for this).
+
+## Jumping
+
+- While `dropState` is `DROP_FALLING`, steps only give the poses: `fall` moves him by `fallSpeed` (signed, gravity) and
+  `airSpeed` (forward), and he lands on `floorY`. The moves' own dx/dy are only used in the viewer.
+- Speeds are constants in `player.asm`. Standing: about 16 rows high. Running: about 11 rows high, 57 pixels long.
+  If a jump is made longer, its steps must last as long (`hold`), or he goes to the `fall` loop before landing.
+- A press is remembered for `JUMP_BUFFER` game frames until an exit step. Holding the button doesn't repeat.
+- A running jump landing with the direction still held runs on (`rland`), otherwise he stops on its Land.
 
 ## Falling (decided)
 
@@ -228,6 +239,6 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 ## Next steps
 
-1. Test room: floors, walls, boxes and pits at known positions, jumping (button 0) and the other moves,
+1. Test room: floors, walls, boxes and pits at known positions, the other moves (vault, climb, slide...),
    falls from edges, and HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s.
 2. Bake endpoints from angles and bone lengths at level start.

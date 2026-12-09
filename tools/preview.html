@@ -71,6 +71,7 @@ h2{font:700 18px "Space Grotesk",sans-serif;margin:0 0 10px}
           <button data-a="stand">Stand</button>
           <button data-a="stop">Stop</button>
           <button data-a="pivot">Pivot</button>
+          <button data-a="rland">Running land</button>
         </div>
         <div class="row">
           <button id="play" class="on">Pause</button>
@@ -93,7 +94,9 @@ h2{font:700 18px "Space Grotesk",sans-serif;margin:0 0 10px}
 <script>
 {
 const B={torso:8,neck:2,headR:2,uarm:4,farm:4,thigh:5,shin:5};
-// exit: the game may switch to another move during this frame. sound: played when it starts (neither affects the preview)
+// exit: the game may switch to another move during this frame. sound: played when it starts.
+// free: in the air, so the game positions him by the hips (also any frame with air). out: how far he moves after the last
+// frame. None of these affect the preview.
 const half=[
  {name:"Contact",exit:true,sound:"runstep",lean:15,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110},
  {name:"Down",lean:15,hip_y:1,air:0,n_thigh:15,n_shin:-10,f_thigh:-10,f_shin:-95,n_uarm:-20,n_farm:60,f_uarm:25,f_farm:100},
@@ -103,13 +106,13 @@ const parts=["thigh","shin","uarm","farm"];
 const mirror=p=>{const m={...p};parts.forEach(k=>{m["n_"+k]=p["f_"+k];m["f_"+k]=p["n_"+k]});return m};
 const anims={
  run:{travel:"feet",frames:[...half,...half.map(mirror)],note:"Frames 4–7 mirror 0–3 with the sides swapped. With Moving on, the planted foot stays put on the ground and he runs across the screen."},
- jump:{note:"Standing jump. Air is only a preview lift: real height comes from the jump physics. Crouch, apex and landing hold for 2 ticks.",frames:[
-  {name:"Crouch",hold:2,lean:35,hip_y:0,air:0,n_thigh:70,n_shin:-15,f_thigh:60,f_shin:-25,n_uarm:-50,n_farm:-30,f_uarm:-40,f_farm:-20},
-  {name:"Takeoff",lean:15,hip_y:0,air:1,n_thigh:-10,n_shin:-15,f_thigh:0,f_shin:-10,n_uarm:150,n_farm:160,f_uarm:140,f_farm:150},
+ jump:{note:"Standing jump. Air is only a preview lift: real height comes from the jump physics. Apex, fall and landing hold for 2 ticks.",frames:[
+  {name:"Crouch",lean:35,hip_y:0,air:0,n_thigh:70,n_shin:-15,f_thigh:60,f_shin:-25,n_uarm:-50,n_farm:-30,f_uarm:-40,f_farm:-20},
+  {name:"Takeoff",sound:"jump",lean:15,hip_y:0,air:1,n_thigh:-10,n_shin:-15,f_thigh:0,f_shin:-10,n_uarm:150,n_farm:160,f_uarm:140,f_farm:150},
   {name:"Rise",lean:10,hip_y:0,air:5,n_thigh:80,n_shin:0,f_thigh:60,f_shin:-20,n_uarm:120,n_farm:150,f_uarm:110,f_farm:140},
   {name:"Apex tuck",hold:2,lean:10,hip_y:0,air:6,n_thigh:95,n_shin:5,f_thigh:80,f_shin:-10,n_uarm:60,n_farm:100,f_uarm:50,f_farm:90},
-  {name:"Fall",lean:5,hip_y:0,air:4,n_thigh:30,n_shin:10,f_thigh:15,f_shin:0,n_uarm:100,n_farm:120,f_uarm:90,f_farm:110},
-  {name:"Land",hold:2,lean:30,hip_y:0,air:0,n_thigh:65,n_shin:-15,f_thigh:55,f_shin:-25,n_uarm:60,n_farm:90,f_uarm:50,f_farm:80}]},
+  {name:"Fall",hold:2,lean:5,hip_y:0,air:4,n_thigh:30,n_shin:10,f_thigh:15,f_shin:0,n_uarm:100,n_farm:120,f_uarm:90,f_farm:110},
+  {name:"Land",sound:"land",hold:2,lean:30,hip_y:0,air:0,n_thigh:65,n_shin:-15,f_thigh:55,f_shin:-25,n_uarm:60,n_farm:90,f_uarm:50,f_farm:80}]},
  vault:{box:{x0:17,x1:24,top:25},note:"Kong vault over a 6-row box: dive, both hands plant, knees tuck through between the arms. Plant and Tuck pin the hands to the box top; dx is the preview's sideways travel.",frames:[
   {name:"Approach",dx:-12,lean:15,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110},
   {name:"Takeoff",dx:-9,lean:50,hip_y:0,air:2,n_thigh:-30,n_shin:-50,f_thigh:-10,f_shin:-40,n_uarm:100,n_farm:95,f_uarm:95,f_farm:90},
@@ -149,11 +152,11 @@ const anims={
   return fr;})()},
  rjump:{gap:{x0:9,x1:22},note:"Running jump over a 13-unit pit: push off the edge, split in the air, cycle the legs, reach and land back into the run.",frames:[
   {name:"Last stride",dx:-14,lean:15,hip_y:0,air:0,n_thigh:-5,n_shin:-15,f_thigh:30,f_shin:-50,n_uarm:5,n_farm:80,f_uarm:-5,f_farm:80},
-  {name:"Takeoff",dx:-10,lean:20,hip_y:0,air:0,n_thigh:-35,n_shin:-50,f_thigh:70,f_shin:0,n_uarm:60,n_farm:100,f_uarm:-50,f_farm:-10},
-  {name:"Flight split",dx:-4,lean:15,hip_y:0,air:7,n_thigh:-45,n_shin:-80,f_thigh:75,f_shin:30,n_uarm:70,n_farm:110,f_uarm:-60,f_farm:-30},
+  {name:"Takeoff",free:true,sound:"jump",dx:-10,lean:20,hip_y:0,air:0,n_thigh:-35,n_shin:-50,f_thigh:70,f_shin:0,n_uarm:60,n_farm:100,f_uarm:-50,f_farm:-10},
+  {name:"Flight split",hold:2,dx:-4,lean:15,hip_y:0,air:7,n_thigh:-45,n_shin:-80,f_thigh:75,f_shin:30,n_uarm:70,n_farm:110,f_uarm:-60,f_farm:-30},
   {name:"Leg cycle",dx:2,lean:10,hip_y:0,air:7,n_thigh:40,n_shin:-40,f_thigh:20,f_shin:-30,n_uarm:115,n_farm:135,f_uarm:30,f_farm:60},
   {name:"Reach",dx:8,lean:5,hip_y:0,air:5,n_thigh:60,n_shin:30,f_thigh:-25,f_shin:-60,n_uarm:-30,n_farm:10,f_uarm:70,f_farm:110},
-  {name:"Land",hold:2,dx:12,lean:25,hip_y:0,air:0,n_thigh:40,n_shin:-5,f_thigh:-15,f_shin:-70,n_uarm:-30,n_farm:40,f_uarm:50,f_farm:90}]},
+  {name:"Land",sound:"land",hold:2,dx:12,lean:25,hip_y:0,air:0,n_thigh:40,n_shin:-5,f_thigh:-15,f_shin:-70,n_uarm:-30,n_farm:40,f_uarm:50,f_farm:90}]},
  roll:{note:"Drop from a height, absorb, and roll forward over the shoulder to come up running. Roll frames rotate one tucked pose and rest its lowest point on the ground.",frames:(()=>{
   const T={hip_y:0,air:0,lean:30,n_thigh:100,n_shin:-10,f_thigh:95,f_shin:-15,n_uarm:90,n_farm:150,f_uarm:85,f_farm:145};
   const rot=(p,d,extra)=>{const q={...p,...extra,lowest:true,lean:p.lean+d};for(const k of["thigh","shin","uarm","farm"])for(const s of["n_","f_"])q[s+k]=p[s+k]-d;return q};
@@ -228,10 +231,10 @@ const anims={
   {name:"Crouch",dx:7,floor:25,lean:30,hip_y:0,air:0,n_thigh:70,n_shin:-15,f_thigh:60,f_shin:-25,n_uarm:30,n_farm:50,f_uarm:20,f_farm:40},
   {name:"Stand",hold:2,dx:8,floor:25,lean:3,hip_y:0,air:0,n_thigh:3,n_shin:0,f_thigh:-3,f_shin:-2,n_uarm:-5,n_farm:5,f_uarm:5,f_farm:10}]},
  letgo:{noGround:true,note:"Letting go of a rope or ledge: hands just open, arms still up. The arms are drawn 1.15× long, halfway back from the rope traverse's 1.3×. Goes straight into Fall; gravity does the moving.",frames:[
-  {name:"Let go",arm:1.15,lean:2,hip_y:0,air:0,n_thigh:10,n_shin:-8,f_thigh:-2,f_shin:-16,n_uarm:130,n_farm:160,f_uarm:-130,f_farm:-160}]},
+  {name:"Let go",free:true,arm:1.15,lean:2,hip_y:0,air:0,n_thigh:10,n_shin:-8,f_thigh:-2,f_shin:-16,n_uarm:130,n_farm:160,f_uarm:-130,f_farm:-160}]},
  fall:{noGround:true,note:"Falling, from any move: arms out and waving, knees a little bent. Loops until his feet reach a floor; gravity does the moving, so the frames have none of their own.",frames:[
-  {name:"Fall: arms up",lean:5,hip_y:0,air:0,n_thigh:32,n_shin:-12,f_thigh:8,f_shin:-38,n_uarm:115,n_farm:140,f_uarm:-110,f_farm:-140},
-  {name:"Fall: arms out",lean:8,hip_y:0,air:0,n_thigh:26,n_shin:-20,f_thigh:14,f_shin:-30,n_uarm:88,n_farm:112,f_uarm:-82,f_farm:-108}]},
+  {name:"Fall: arms up",free:true,lean:5,hip_y:0,air:0,n_thigh:32,n_shin:-12,f_thigh:8,f_shin:-38,n_uarm:115,n_farm:140,f_uarm:-110,f_farm:-140},
+  {name:"Fall: arms out",free:true,lean:8,hip_y:0,air:0,n_thigh:26,n_shin:-20,f_thigh:14,f_shin:-30,n_uarm:88,n_farm:112,f_uarm:-82,f_farm:-108}]},
  land:{note:"Landing from a short drop: the standing jump's Land, then the climb's Stand. Both poses are shared.",frames:[
   {name:"Land",sound:"land",hold:2,lean:30,hip_y:0,air:0,n_thigh:65,n_shin:-15,f_thigh:55,f_shin:-25,n_uarm:60,n_farm:90,f_uarm:50,f_farm:80},
   {name:"Stand",hold:2,exit:true,lean:3,hip_y:0,air:0,n_thigh:3,n_shin:0,f_thigh:-3,f_shin:-2,n_uarm:-5,n_farm:5,f_uarm:5,f_farm:10}]},
@@ -241,7 +244,9 @@ const anims={
   {name:"Brake",sound:"skid",hold:2,dx:0,lean:-15,hip_y:0,air:0,n_thigh:40,n_shin:30,f_thigh:-20,f_shin:-60,n_uarm:50,n_farm:80,f_uarm:-20,f_farm:30},
   {name:"Stand",hold:2,exit:true,dx:3,lean:3,hip_y:0,air:0,n_thigh:3,n_shin:0,f_thigh:-3,f_shin:-2,n_uarm:-5,n_farm:5,f_uarm:5,f_farm:10}]},
  pivot:{note:"Turning round while standing or walking: the turnaround's front-on Pivot. He faces the other way when it ends.",frames:[
-  {name:"Pivot (front-on)",front:true,lean:0,hip_y:1,air:0,n_thigh:12,n_shin:8,f_thigh:-12,f_shin:-8,n_uarm:45,n_farm:30,f_uarm:-45,f_farm:-30}]}
+  {name:"Pivot (front-on)",front:true,lean:0,hip_y:1,air:0,n_thigh:12,n_shin:8,f_thigh:-12,f_shin:-8,n_uarm:45,n_farm:30,f_uarm:-45,f_farm:-30}]},
+ rland:{note:"Landing from a running jump without stopping: its Land pose, then straight into the run's Down with the front foot staying put.",frames:[
+  {name:"Land",sound:"land",out:2.286,lean:25,hip_y:0,air:0,n_thigh:40,n_shin:-5,f_thigh:-15,f_shin:-70,n_uarm:-30,n_farm:40,f_uarm:50,f_farm:90}]}
 };
 let anim="run",frames=anims.run.frames;
 

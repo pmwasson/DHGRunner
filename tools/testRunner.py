@@ -6,7 +6,7 @@ Exports the poses and assembles src/game.asm into build/test.*, then checks:
           pixels against a reference, a clean erase, and the cycles used
   viewer  every move in the move viewer (in place, moving, facing left),
           and letting go of the rope
-  play    walking, running, turning, stopping and idling, with the joystick
+  play    walking, running, turning, stopping, idling and jumping, with the joystick
           and then with the keyboard
 
 Usage, from anywhere:
@@ -207,9 +207,9 @@ class Game:
         return self.m.word(self.labels["runnerX"]) / 16
 
     def hold(self, direction, run=False):
-        """-1 = left, 0 = nothing, 1 = right."""
+        """-1 = left, 0 = nothing, 1 = right. Button 1 is held to walk."""
         m = self.m
-        m.button1 = int(run)
+        m.button1 = int(direction != 0 and not run)
         if self.joystick:
             m.paddle = {-1: 2, 0: 128, 1: 250}[direction]
         else:
@@ -320,6 +320,97 @@ SCRIPT = (
 )
 
 
+def jump(game, frames, held=1):
+    """Press button 0 for some game frames. Returns the moves that followed,
+    and (move, step, x, y, hip row) for each game frame."""
+    seen, path = [], []
+    game.m.button0 = 1
+    for i in range(frames):
+        if i == held:
+            game.m.button0 = 0
+        game.skip(1)
+        if not seen or seen[-1] != game.move:
+            seen.append(game.move)
+        step = game.get("stepIndex")
+        y = game.m.word(game.labels["runnerY"]) / 16
+        hip = ep.bake(MOVES[game.move], MOVES[game.move]["frames"][step])[2]["hip"][1]
+        path.append((game.move, step, game.x, y, y + hip))
+    game.m.button0 = 0
+    return seen, path
+
+
+def test_jumps(program, labels, png):
+    def check(what, path, air, high):
+        ys = [y for _, _, _, y, _ in path]
+        assert ys[-1] == 120 and max(ys) == 120, f"{what}: feet at {ys[-1]}, lowest {max(ys)}"
+        assert air == sum(y < 120 for y in ys), f"{what}: {sum(y < 120 for y in ys)} frames in the air"
+        assert high[0] <= 120 - min(ys) <= high[1], f"{what}: {120 - min(ys)} rows high"
+        assert "fall" not in [p[0] for p in path], f"{what}: ran out of steps"
+        hips = [hip for _, _, _, y, hip in path if y < 120]
+        assert max(abs(a - b) for a, b in zip(hips, hips[1:])) <= 4, f"{what}: the body jerks"
+
+    for joystick in (True, False):
+        for way in (1, -1):
+            for wait in range(0, 16, 3):            # at any point in his stride
+                game = Game(program, labels, joystick)
+                if way < 0:
+                    game.hold(-1)
+                    game.skip(10)
+                game.hold(0)
+                game.skip(20 + wait)
+                # Held down: only one jump
+                seen, path = jump(game, 70, held=60)
+                assert [s for s in seen if s != "stand"] == ["jump", "land"], seen
+                assert len({p[2] for p in path}) == 1, "standing jump moved sideways"
+                check("standing", path, 22, (15, 18))
+
+                game.hold(way)                      # walking: straight up, then walk on
+                game.skip(30 + wait)
+                seen, path = jump(game, 50)
+                assert [s for s in seen if s != "stand"][-4:] == ["walk", "jump", "land", "walk"] or \
+                    seen == ["jump", "land", "walk"], seen
+
+                game.hold(way, True)                # running: jump and run on
+                game.skip(24 + wait)
+                seen, path = jump(game, 45)
+                assert [s for s in seen if s != "run"] == ["rjump", "rland"] and seen[-1] == "run", seen
+                check("running", path, 18, (10, 13))
+                flight = [x for m, _, x, _, _ in path if m == "rjump"]
+                assert 50 <= (flight[-1] - flight[0]) * way <= 60, flight
+
+                seen, _ = jump(game, 4)             # let go in the air: stop
+                game.skip(6)
+                game.hold(0)
+                game.skip(50)
+                assert game.move == "stand" and game.get("facing") == (0 if way > 0 else 0xFF)
+                for name, step, sound in game.sounds:
+                    assert ep.SOUNDS[sound - 1] == MOVES[name]["frames"][step].get("sound")
+                assert {"jump", "rjump", "land", "rland"} <= {s[0] for s in game.sounds}
+                game.check_speed()
+
+    # Into both sides of the screen
+    for way, side in ((1, 527), (-1, 32)):
+        game = Game(program, labels)
+        game.hold(way, True)
+        while abs(game.x - side) > 30:
+            game.skip(1)
+        _, path = jump(game, 60)
+        assert game.x == side and path[-1][3] == 120
+
+    if png:
+        for name, run in (("jump", False), ("rjump", True)):
+            game = Game(program, labels)
+            game.hold(int(run), run)
+            game.skip(30)
+            game.m.button0 = 1
+            strip = set()
+            for i, body in enumerate(game.frames(40)):
+                if i % 2 == 0:
+                    shift = i * 18 + 5 - min(x for x, _ in body)
+                    strip |= {(x + shift, y - 70) for x, y in body}
+            save_png(png / f"{name}.png", strip, 740, 54)
+
+
 def test_play(program, labels, png):
     for joystick in (True, False):
         check_sounds(Game(program, labels, joystick))
@@ -350,7 +441,8 @@ def test_play(program, labels, png):
             print(f"play: paddle tapped at {min(first)}-{max(first)} "
                   f"and {min(second)}-{max(second)} of 255")
             assert 70 < min(first) and max(first) < 105 and 150 < min(second) and max(second) < 185
-    print("play: joystick and keyboard scripts, and sounds")
+    test_jumps(program, labels, png)
+    print("play: joystick and keyboard scripts, sounds, and jumps")
 
 
 def main():

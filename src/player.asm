@@ -3,8 +3,9 @@
 ;-----------------------------------------------------------------------------
 ; Playing: joystick or keyboard, and which move comes next
 ;
-;   Left / right    walk (joystick or arrow keys)
-;   Button 1        held: run (or closed-apple)
+;   Left / right    run (joystick or arrow keys)
+;   Button 1        held: walk (or closed-apple)
+;   Button 0        jump (or open-apple): straight up, or forward from a run
 ;
 ; A move can be interrupted during a step with STEP_EXIT (chooseMove), and
 ; moveEnded picks what follows when one runs out.
@@ -16,13 +17,25 @@ MAX_X           = 527           ; no clipping)
 ; inputState bits (held, not presses)
 INPUT_LEFT      = %00000001
 INPUT_RIGHT     = %00000010
-INPUT_RUN       = %10000000
+INPUT_JUMP      = %01000000
+INPUT_RUN       = %10000000     ; button 1 is NOT held
 
 ; Steps to join a cycle at: the ones that follow on best
 WALK_START      = 3             ; from standing (Passing, before it, is like Stand)
 RUN_START       = 2             ; from standing
+RUN_AFTER_LAND  = 1             ; the front foot stays where it landed
 RUN_AFTER_TURN  = 3             ; the turnaround ends on the run's Passing
 TURN_START      = 1             ; its first step is the run's Contact: skip it
+
+; Jumping. Speeds are per game frame, in 1/16 rows and pixels. The steps in the
+; air should last at least as long as the jump does on level ground, which is
+; speed / (GRAVITY/2) - 1 game frames: after them he goes to MOVE_FALL
+JUMP_SPEED      = 48            ; standing: 23 game frames, about 16 rows high
+RJUMP_SPEED     = 40            ; running: 19 game frames, about 11 rows high
+RJUMP_FORWARD   = 48            ; and 57 pixels long
+JUMP_TAKEOFF    = 1             ; steps: both skip what comes before this
+RJUMP_LAND      = 5
+JUMP_BUFFER     = 8             ; game frames a press is remembered for
 
 IDLE_WAIT       = 10            ; times through MOVE_STAND (about 1/4 s each)
                                 ; before he turns to the camera
@@ -42,6 +55,7 @@ DIR_BACK        = 2
     sta     keyDir
     sta     inputState
     sta     idleCount
+    sta     jumpBuffer
     ldx     #MOVE_STAND
     jmp     startMove           ; tail call
 .endproc
@@ -88,11 +102,28 @@ found:
 ;-----------------------------------------------------------------------------
 ; readInput
 ;
-; Read what is held into inputState
+; Read what is held into inputState. Pressing jump (not holding it) starts
+; jumpBuffer, so it still counts if he can't jump until a little later
 ;-----------------------------------------------------------------------------
 .proc   readInput
+    lda     jumpBuffer
+    beq     :+
+    dec     jumpBuffer
+:
+    lda     BUTTON0
+    and     #$80
+    lsr                         ; INPUT_JUMP
+    beq     :+
+    bit     inputState          ; last time's INPUT_JUMP
+    bvs     :+
+    ldx     #JUMP_BUFFER
+    stx     jumpBuffer
+:
+    sta     inputState
     lda     BUTTON1
+    eor     #$80                ; held = walk
     and     #INPUT_RUN          ; bit 7
+    ora     inputState
     ora     keyDir
     bit     joystickFound
     bpl     :+                  ; no joystick: ignore the paddle
@@ -164,15 +195,17 @@ back:
     lda     (stepPtr),y
     bpl     keep                ; not STEP_EXIT
 
-    jsr     readDirection
     ldx     moveIndex
+    lda     jumpBuffer
+    jne     startJump
+    jsr     readDirection       ; (keeps X)
     cmp     #DIR_FORWARD
     beq     forward
     bcs     back
 
     ; Nothing held (or at the side): stop
     cpx     #MOVE_WALK
-    beq     stand
+    jeq     stand
     cpx     #MOVE_RUN
     bne     keep
     ldx     #MOVE_STOP
@@ -248,11 +281,76 @@ sameStep:
 .endproc
 
 ;-----------------------------------------------------------------------------
+; startJump
+;
+; X = the current move. Running: take off right away. Otherwise crouch first,
+; then animate calls takeOff
+;-----------------------------------------------------------------------------
+.proc   startJump
+    lda     #0
+    sta     jumpBuffer
+    cpx     #MOVE_RUN
+    beq     running
+    ldx     #MOVE_JUMP
+    jmp     changeMove          ; tail call
+running:
+    ldx     #MOVE_RJUMP
+    ldy     #<-RJUMP_SPEED
+    lda     #RJUMP_FORWARD
+    bne     leaveFloor          ; always
+.endproc
+
+.proc   takeOff
+    ldx     #MOVE_JUMP
+    ldy     #<-JUMP_SPEED
+    lda     #0
+    ; fall through
+.endproc
+
+; X = move, Y = fallSpeed, A = airSpeed
+.proc   leaveFloor
+    sta     airSpeed
+    sty     fallSpeed
+    lda     #DROP_FALLING
+    sta     dropState
+    lda     #JUMP_TAKEOFF
+    bne     joinMove            ; always
+.endproc
+
+;-----------------------------------------------------------------------------
+; landed
+;
+; He just reached the floor (from fall). Moving forward he runs on if that's
+; still held, or else stops there
+;-----------------------------------------------------------------------------
+.proc   landed
+    lda     #DROP_NONE
+    sta     dropState
+    ldx     #MOVE_LAND
+    lda     airSpeed
+    beq     change
+    jsr     readDirection       ; (keeps X)
+    cmp     #DIR_FORWARD
+    bne     stop
+    bit     inputState          ; INPUT_RUN
+    bpl     stop
+    ldx     #MOVE_RLAND
+change:
+    jmp     changeMove          ; tail call
+stop:
+    ldx     #MOVE_RJUMP
+    lda     #RJUMP_LAND
+    bne     joinMove            ; always
+.endproc
+
+;-----------------------------------------------------------------------------
 ; moveEnded
 ;
 ; X = the move that just finished its last step: choose the next one
 ;-----------------------------------------------------------------------------
 .proc   moveEnded
+    bit     dropState
+    bmi     falling
     cpx     #MOVE_TURN
     beq     turned
     cpx     #MOVE_PIVOT
@@ -263,9 +361,23 @@ sameStep:
     beq     idle
     cpx     #MOVE_IDLE2
     beq     idle
-    cpx     #MOVE_STOP
-    beq     stand
-    jmp     changeMove          ; walk, run: go round again
+    cpx     #MOVE_RLAND
+    beq     runOn
+    cpx     #MOVE_WALK
+    beq     again
+    cpx     #MOVE_RUN
+    jne     stand               ; stop, land, rjump
+again:
+    jmp     changeMove          ; go round again
+
+falling:
+    ldx     #MOVE_FALL          ; until he lands
+    bne     again               ; always
+
+runOn:
+    ldx     #MOVE_RUN
+    lda     #RUN_AFTER_LAND
+    jmp     joinMove
 
 ; Now facing the other way. Carry on that way if it's still held
 turned:
@@ -274,14 +386,14 @@ turned:
     sta     facing
     jsr     readDirection       ; (keeps X)
     cmp     #DIR_FORWARD
-    bne     stand
+    jne     stand
     bit     inputState          ; INPUT_RUN
-    bpl     startWalk
+    jpl     startWalk
     cpx     #MOVE_TURN
-    bne     startRun
+    jne     startRun
     ldx     #MOVE_RUN
     lda     #RUN_AFTER_TURN
-    bne     joinMove            ; always
+    jmp     joinMove
 
 standing:
     inc     idleCount
@@ -330,5 +442,6 @@ joystickFound:  .byte   0               ; bit 7
 paddleTaps:     .byte   0               ; 0 = left, 1 = middle, 2 = right
 keyDir:         .byte   0               ; INPUT_LEFT / INPUT_RIGHT
 inputState:     .byte   0               ; INPUT_*
+jumpBuffer:     .byte   0               ; game frames left to use a press
 idleCount:      .byte   0
 randomSeed:     .byte   $a5

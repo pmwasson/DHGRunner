@@ -19,7 +19,10 @@ Each move is a list of steps (6 bytes):
        bit 7:    STEP_EXIT, it can be interrupted ("exit": true)
 
 The root is the point the game moves around: x at the hip; y on the floor
-the pose stands on (pinned poses: where the feet would be standing straight).
+the pose stands on. Pinned poses, and poses in the air ("free", or any "air"
+in a one-shot move after its first frame, which starts from the floor), use
+where the feet would be standing straight, so the body moves smoothly while
+the legs tuck.
 
 dx/dy: when a hand or foot stays put between two frames, the step is the
 difference of its ROUNDED offsets, so it doesn't slide even by a pixel.
@@ -47,7 +50,7 @@ STEP_SWAP = 0x80        # step: pose with near and far limbs swapped
 STEP_EXIT = 0x80        # step: can be interrupted ("exit" in the pose data)
 STEP_TICKS = 0x0F       # step: duration
 STEP_SOUND = 0x70       # step: sound
-SOUNDS = ("step", "runstep", "skid", "land")    # 1.. (up to 7), in sound.asm's order
+SOUNDS = ("step", "runstep", "skid", "land", "jump")    # 1.. (up to 7), in sound.asm's order
 MAX_POSES = 85          # setPose works out pose * 3 in a byte
 
 
@@ -94,7 +97,9 @@ def bake(anim, frame):
     trav = frame.get("trav", 0)
     tx, ty = (0, trav) if anim.get("travel") == "up" else (trav, 0)
     root_x = joints["hip"][0]
-    if frame.get("anchor"):
+    in_air = frame.get("free") or (frame.get("air", 0) > 0 and "stride" not in anim
+                                   and frame is not anim["frames"][0])
+    if frame.get("anchor") or in_air:
         root_y = joints["hip"][1] + LEG
     else:
         root_y = frame.get("floor", DEFAULT_FLOOR)
@@ -123,7 +128,8 @@ def motion(anim, baked):
         if i < len(baked) - 1:
             root, next_world, next_offs = baked[i + 1]
         elif stride is None:
-            steps.append((0, 0))    # one-shot move: nothing to step to
+            # One-shot move: nothing to step to, unless it says how far ("out")
+            steps.append((rnd(anim["frames"][i].get("out", 0) * XS * 16), 0))
             break
         else:                       # loop: the first frame again, a stride on
             (x, y), next_world, next_offs = baked[0]
