@@ -9,6 +9,8 @@
 ;   Down / button 0 let go
 ;   Button 0        running at a wall: run up it and grab the top (up does the
 ;                   same on one he could jump to)
+;   Up / button 0   facing a low wall: mantle it (hands on top, knee up, stand).
+;                   In the air, up held: mantle one his hands reach
 ;
 ; Hanging and climbing are MOVE_CLIMB, from its Grab step: the steps' own
 ; motion takes him up and over, and hang keeps him at the Hang step until up
@@ -26,6 +28,20 @@ HANG_X          = 6             ; his hand from the root at the Grab step
 HANG_Y          = 26            ; rows from his hand on the top to the root
 CLIMB_GRAB      = 1             ; steps of MOVE_CLIMB
 CLIMB_HANG      = 2
+
+; Mantle: low walls. From the floor, during Reach he moves evenly to where his
+; hand is on the corner at Hands down; from there the steps' own motion takes
+; him up and onto the top. His feet are MANTLE_Y below the top at Hands down,
+; so the lowest wall leaves them on the floor, and the tallest is as high as
+; he jumps. Ledges start just above that
+MANTLE_MIN      = 10            ; rows
+MANTLE_MAX      = LEDGE_MIN-1
+MANTLE_RANGE    = 32*16         ; 12.4 distance (findBox) to start from
+MANTLE_X        = 11            ; his hand from the root at Hands down
+MANTLE_Y        = 10
+MANTLE_REACH    = 1             ; steps. The first is the run's Contact: skip it
+MANTLE_HANDS    = 2
+MANTLE_FRAMES   = 8             ; game frames of Reach
 
 ; Wall run. During Plant he moves to where his foot is on the wall, and after
 ; that the steps' own sideways motion takes him to the top. Upward, he moves the
@@ -59,11 +75,23 @@ wallLoop:
     lda     floors+FLOOR_ROWNUM,x
     beq     no
     jsr     wallHeight
-    cmp     #LEDGE_MIN
+    cmp     #MANTLE_MIN
     bcc     next
+    cmp     #LEDGE_MIN
+    bcs     ledge
+    jsr     mantlePosition      ; low: mantle it
+    lda     #MOVE_MANTLE
+    ldy     #MANTLE_HANDS
+    bne     :+                  ; always
+ledge:
+    jsr     hangPosition        ; hang from it
+    lda     #MOVE_CLIMB
+    ldy     #CLIMB_GRAB
+:
+    sta     grabMove
+    sty     grabStep
 
     ; Sideways: where his hips go with his hands on the corner
-    jsr     hangPosition
     lda     runnerX
     sec
     sbc     hangX
@@ -118,8 +146,8 @@ grab:
     sta     dropState
     sta     lateJump
     sta     ledgeJump
-    ldx     #MOVE_CLIMB
-    lda     #CLIMB_GRAB
+    ldx     grabMove
+    lda     grabStep
     jsr     joinMove
     sec
     rts
@@ -156,37 +184,76 @@ done:
 .endproc
 
 ; hangX, hangY = where he is (12.4) hanging from the corner of wall X that
-; he's facing. Keeps X
+; he's facing / with his hands on it at the mantle's Hands down. Keeps X
 .proc   hangPosition
-    lda     floors+FLOOR_TOP,x
+    lda     #HANG_X
+    ldy     #HANG_Y
+    bne     cornerPosition      ; always
+.endproc
+
+.proc   mantlePosition
+    lda     #MANTLE_X
+    ldy     #MANTLE_Y
+    ; fall through
+.endproc
+
+; The same with his hand A pixels in front of the root and Y rows above it
+.proc   cornerPosition
+    asl                         ; * 16 (A < 16)
+    asl
+    asl
+    asl
+    sta     handX
+    lda     #0
+    sta     hangY+1
+    tya
+    .repeat 4
+    asl
+    rol     hangY+1
+    .endrepeat
     clc
-    adc     #<(HANG_Y*16)
+    adc     floors+FLOOR_TOP,x
     sta     hangY
-    lda     floors+FLOOR_TOP+1,x
-    adc     #>(HANG_Y*16)
+    lda     hangY+1
+    adc     floors+FLOOR_TOP+1,x
     sta     hangY+1
     bit     facing
     bmi     left
     ; Hand on the left side's top pixel (FLOOR_LEFT is BOX_MARGIN out from it)
     lda     floors+FLOOR_LEFT,x
-    sec
-    sbc     #<((HANG_X-BOX_MARGIN)*16)
-    sta     hangX
+    clc
+    adc     #BOX_MARGIN*16
+    tay
     lda     floors+FLOOR_LEFT+1,x
-    sbc     #>((HANG_X-BOX_MARGIN)*16)
+    adc     #0
     sta     hangX+1
+    tya
+    sec
+    sbc     handX
+    sta     hangX
+    bcs     :+
+    dec     hangX+1
+:
     rts
 left:
     ; Or the right side's (FLOOR_RIGHT + 1 is BOX_MARGIN + 1 out)
     lda     floors+FLOOR_RIGHT,x
     clc
-    adc     #<((HANG_X-BOX_MARGIN-1)*16+1)
-    sta     hangX
+    adc     handX
+    tay
     lda     floors+FLOOR_RIGHT+1,x
-    adc     #>((HANG_X-BOX_MARGIN-1)*16+1)
+    adc     #0
     sta     hangX+1
+    tya
+    sec
+    sbc     #(BOX_MARGIN+1)*16-1
+    sta     hangX
+    bcs     :+
+    dec     hangX+1
+:
     rts
 .endproc
+.assert HANG_X < 16 && MANTLE_X < 16, error, "cornerPosition: x * 16 must fit in a byte"
 
 ;-----------------------------------------------------------------------------
 ; tryLedgeJump
@@ -201,6 +268,10 @@ left:
     beq     no
     lda     grabDelay
     bne     no
+    jsr     tryMantle           ; a low wall? (keeps X if not)
+    bcc     :+
+    rts
+:
     jsr     findBox             ; (keeps X)
     lda     boxDist
     cmp     #<LEDGE_RANGE
@@ -246,6 +317,96 @@ left:
 no:
     clc
     rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; tryMantle
+;
+; X = the current move. If he's facing a low wall close enough, mantle it and
+; return carry set. Keeps X when it returns carry clear
+;-----------------------------------------------------------------------------
+.proc   tryMantle
+    jsr     findBox             ; (keeps X)
+    lda     boxDist
+    cmp     #<MANTLE_RANGE
+    lda     boxDist+1
+    sbc     #>MANTLE_RANGE
+    bcs     no
+    txa
+    pha
+    ldx     boxFound
+    jsr     wallHeight
+    cmp     #MANTLE_MIN
+    bcc     notLow
+    cmp     #MANTLE_MAX+1
+    bcs     notLow
+    stx     ledgeIndex
+    jsr     mantlePosition
+    pla
+
+    ; An eighth of the way to Hands down each game frame of Reach
+    lda     hangX
+    sec
+    sbc     runnerX
+    sta     tempZP
+    lda     hangX+1
+    sbc     runnerX+1
+    sta     temp2ZP
+    ldy     #3
+    jsr     shiftRight
+    lda     tempZP
+    sta     wallSpeedX
+    lda     hangY
+    sec
+    sbc     runnerY
+    sta     tempZP
+    lda     hangY+1
+    sbc     runnerY+1
+    sta     temp2ZP
+    ldy     #3
+    jsr     shiftRight
+    lda     tempZP
+    sta     wallSpeedY
+
+    lda     #0
+    sta     jumpBuffer
+    sta     ledgeJump
+    ldx     #MOVE_MANTLE
+    lda     #MANTLE_REACH
+    jsr     joinMove
+    lda     #MANTLE_FRAMES
+    sta     poseTimer
+    sec
+    rts
+notLow:
+    pla
+    tax
+no:
+    clc
+    rts
+.endproc
+.assert MANTLE_FRAMES = 8, error, "tryMantle divides by 8"
+.assert (MANTLE_RANGE+MANTLE_X*16)/8 < 128, error, "tryMantle: the glide must fit in a signed byte"
+
+;-----------------------------------------------------------------------------
+; mantleStep
+;
+; The end of a mantle step. Reach: put him exactly at Hands down (he has
+; moved there already). The others move by their own motion
+;-----------------------------------------------------------------------------
+.proc   mantleStep
+    lda     stepIndex
+    cmp     #MANTLE_REACH
+    jne     animate::move
+    lda     hangX
+    sta     runnerX
+    lda     hangX+1
+    sta     runnerX+1
+    lda     hangY
+    sta     runnerY
+    lda     hangY+1
+    sta     runnerY+1
+    jmp     animate::nextStep   ; tail call
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -429,33 +590,34 @@ no:
 ; byte. Changes tempZP
 .proc   twelfth
     ldy     #4
-    jsr     shift
+    jsr     shiftRight
     lda     tempZP
     sta     sum
     ldy     #2
-    jsr     shift
+    jsr     shiftRight
     lda     tempZP
     clc
     adc     sum
     sta     sum
     ldy     #2
-    jsr     shift
+    jsr     shiftRight
     lda     tempZP
     clc
     adc     sum
     rts
 
-; Arithmetic shift right Y times
-shift:
+sum:    .byte   0
+.endproc
+
+; Arithmetic shift right the word at tempZP Y times
+.proc   shiftRight
     lda     temp2ZP
     cmp     #$80                ; keep the sign
     ror     temp2ZP
     ror     tempZP
     dey
-    bne     shift
+    bne     shiftRight
     rts
-
-sum:    .byte   0
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -466,6 +628,8 @@ sum:    .byte   0
 ;-----------------------------------------------------------------------------
 .proc   moveWallRun
     lda     moveIndex
+    cmp     #MOVE_MANTLE
+    beq     mantle
     cmp     #MOVE_WALLRUN
     bne     done
     lda     stepIndex
@@ -474,6 +638,7 @@ sum:    .byte   0
     cmp     #WALLRUN_PLANT
     bne     up
 
+sideways:
     lda     wallSpeedX
     ldx     #0                  ; sign extend
     cmp     #$80
@@ -501,6 +666,12 @@ up:
     adc     runnerY+1
     sta     runnerY+1
 done:
+    rts
+
+mantle:
+    lda     stepIndex           ; the mantle's Reach moves both ways
+    cmp     #MANTLE_REACH
+    beq     sideways
     rts
 
 grab:
@@ -557,7 +728,10 @@ left:
 ledgeIndex:     .byte   0               ; wall he's on
 ledgeJump:      .byte   0               ; bit 7: jumped at a wall, so grab it
 ledgeGlide:     .byte   0               ; airSpeed for that jump
-hangX:          .word   0               ; hangPosition
+hangX:          .word   0               ; hangPosition, mantlePosition
 hangY:          .word   0
+handX:          .byte   0               ; cornerPosition
+grabMove:       .byte   0               ; tryLedge: MOVE_CLIMB or MOVE_MANTLE
+grabStep:       .byte   0               ; and its step
 wallSpeedX:     .byte   0               ; 1/16 pixels and rows a game frame, signed
 wallSpeedY:     .byte   0

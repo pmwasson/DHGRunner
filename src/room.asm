@@ -110,7 +110,11 @@ FLOOR_SIZE      = 14
     bit     playing
     bpl     viewer
     jsr     drawRopes
+    lda     #$80                ; all of it
+    sta     exitAll
     jsr     drawExit
+    lda     #0
+    sta     exitAll
     jsr     drawPlate
     jmp     drawFloors
 viewer:

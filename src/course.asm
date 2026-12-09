@@ -256,15 +256,22 @@ done:
 ;-----------------------------------------------------------------------------
 ; drawExit
 ;
-; A doorway: an outline, with a shutter (every other row) if it's shut
+; A doorway: an outline, with a shutter (every other row) if it's shut. Only
+; the shutter's rows unless exitAll has bit 7 set
 ;-----------------------------------------------------------------------------
 .proc   drawExit
     ldy     #EXIT_ROW-EXIT_HEIGHT
-    bne     solid               ; always: the top
+    bit     exitAll
+    bmi     solid               ; the top
+    iny                         ; (which never changes)
 rowLoop:
     tya
     lsr
-    bcs     open
+    bcc     shutter
+    bit     exitAll             ; an open row: never changes either
+    bpl     next
+    bmi     open                ; always
+shutter:
     bit     exitOpen
     bmi     open
 solid:
@@ -288,6 +295,7 @@ draw:
     lda     #EXIT_COL+2
     jsr     drawPixels
     ldy     temp2ZP
+next:
     iny
     cpy     #EXIT_ROW
     bne     rowLoop
@@ -423,6 +431,8 @@ barPixels:      .byte   0               ; pixels in the next one (0..6)
 barFraction:    .byte   0               ; and 1/256 pixels
 timeLeft:       .word   0               ; game frames
 pageDirty:      .byte   0,0             ; DIRTY_*
+exitAll:        .byte   0               ; bit 7: drawExit draws all of it,
+                                        ; clear: only the rows that change
 pageBar:        .byte   0,0             ; columns lit on each page
 barPage:        .byte   0               ; drawBar
 barEnd:         .byte   0

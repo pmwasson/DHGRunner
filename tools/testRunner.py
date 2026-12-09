@@ -956,6 +956,30 @@ def stand_at(game, x, row, left=False):
     game.skip(3)
 
 
+def wall_game(program, labels, cols=None, top=None):
+    """The room with its wall moved to columns cols (first, last) and its top
+    on row top."""
+    prog = bytearray(program)
+    a = Game(program, labels).records()[-1] - 0x6000          # the wall is last
+    assert prog[a + 13] - prog[a] > BOX_HEIGHT
+    if top:
+        prog[a] = top
+        prog[a + 3:a + 5] = ((top - 1) * 16).to_bytes(2, "little")
+        # and the main floor starts after it (a floor can't cross a wall's side)
+        f = next(r for r in Game(program, labels).records()
+                 if prog[r - 0x6000:r - 0x5FFD] == bytes((150, 0, 29))) - 0x6000
+        prog[f + 1] = 12
+        prog[f + 5:f + 7] = (12 * 7 * 16).to_bytes(2, "little")
+        prog[f + 9:f + 11] = ((12 * 7 + 8) * 16).to_bytes(2, "little")
+    if cols:
+        first, last = cols
+        prog[a + 1:a + 3] = first, last
+        for k, v in enumerate(((first * 7 - 4) * 16, ((last + 1) * 7 + 4) * 16 - 1,
+                               (first * 7 + 8) * 16, ((last + 1) * 7 - 8) * 16)):
+            prog[a + 5 + 2 * k:a + 7 + 2 * k] = v.to_bytes(2, "little")
+    return Game(prog, labels)
+
+
 def test_ledge(program, labels, png):
     """Climbing the room's wall, and the same wall moved to the left, facing
     the other way."""
@@ -992,26 +1016,6 @@ def test_ledge(program, labels, png):
     def on_floor():
         return game.get("dropState") == 0 and game.y == base - 1
 
-    def wall_game(cols, top=None):
-        prog = bytearray(program)
-        a = Game(program, labels).records()[-1] - 0x6000          # the wall is last
-        assert prog[a + 13] - prog[a] > BOX_HEIGHT
-        if top:
-            prog[a] = top
-            prog[a + 3:a + 5] = ((top - 1) * 16).to_bytes(2, "little")
-            # and the main floor starts after it (a floor can't cross a wall's side)
-            f = next(r for r in Game(program, labels).records()
-                     if prog[r - 0x6000:r - 0x5FFD] == bytes((150, 0, 29))) - 0x6000
-            prog[f + 1] = 12
-            prog[f + 5:f + 7] = (12 * 7 * 16).to_bytes(2, "little")
-            prog[f + 9:f + 11] = ((12 * 7 + 8) * 16).to_bytes(2, "little")
-        if cols:
-            first, last = cols
-            prog[a + 1:a + 3] = first, last
-            for k, v in enumerate(((first * 7 - 4) * 16, ((last + 1) * 7 + 4) * 16 - 1,
-                                   (first * 7 + 8) * 16, ((last + 1) * 7 - 8) * 16)):
-                prog[a + 5 + 2 * k:a + 7 + 2 * k] = v.to_bytes(2, "little")
-        return Game(prog, labels)
 
     steps = MOVES["wallrun"]["frames"]
     assert sum(f.get("hold", 1) for f in steps[1:4]) * 4 == 12, "WALLRUN_FRAMES in ledge.asm"
@@ -1025,7 +1029,7 @@ def test_ledge(program, labels, png):
                 assert (fx - corner) * way <= 0, f"foot at {fx} in the wall at {corner}"
 
     for cols, way, height in ((None, 1, None), ((1, 9), -1, None), ((1, 9), -1, 46)):
-        game = wall_game(cols, height and 184 - height)
+        game = wall_game(program, labels, cols, height and 184 - height)
         (top, left, right, base), = game.walls()
         tall = base - top > 42                              # LEDGE_MAX
         corner = left if way > 0 else right
@@ -1133,6 +1137,100 @@ def test_ledge(program, labels, png):
     print(f"room: climbed the wall facing both ways ({total} game frames on it)")
     if png:
         save_png(png / "ledge.png", game.m.pixels(1 + game.m.page2), 560, 192, 2, 4)
+
+
+def test_mantle(program, labels, png):
+    """Low walls: mantling them every way in, at every height it's for."""
+    frames = MOVES["mantle"]["frames"]
+    hand = ep.bake(MOVES["mantle"], frames[2])[2]["n_hand"]
+    feet = [ep.bake(MOVES["mantle"], f)[2] for f in frames]
+    count = 0
+
+    def run(frames, until=None):
+        """Returns the moves seen. Checks he's never inside the wall."""
+        seen = []
+        for _ in range(frames):
+            game.skip(1)
+            if not seen or seen[-1] != game.move:
+                seen.append(game.move)
+            y = int(game.y) if game.move == "mantle" else game.y   # (it's drawn on whole rows)
+            if top - 1 < y <= base - 1 and game.move != "climb":
+                assert not left - 4 < game.x < right + 4.9, f"inside the wall at {game.x},{game.y} ({seen})"
+            if game.move == "mantle":
+                step = game.get("stepIndex")
+                for foot in ("n_foot", "f_foot"):
+                    fx = int(game.x) + feet[step][foot][0] * way
+                    fy = int(game.y) + feet[step][foot][1]
+                    assert fy < top or (fx - corner) * way < 0, f"{foot} in the wall at step {step}"
+                if step == 2:
+                    hx, hy = int(game.x) + hand[0] * way, int(game.y) + hand[1]
+                    assert (hx, hy) == (corner, top - 1), f"hand at {hx},{hy}, not on the corner"
+            if until and until():
+                break
+        return seen
+
+    def on_top():
+        return game.get("dropState") == 0 and game.y == top - 1 and game.move != "mantle"
+
+    def on_floor():
+        return game.get("dropState") == 0 and game.y == base - 1
+
+    def mantled(seen):
+        return on_top() and "mantle" in seen and "climb" not in seen
+
+    for cols, way in ((None, 1), ((1, 9), -1)):
+        for height in (9, 10, 13, 20, 26, 27):
+            game = wall_game(program, labels, cols, 184 - height)
+            (top, left, right, base), = game.walls()
+            corner = left if way > 0 else right
+            side = (corner - 4) if way > 0 else (corner + 5)     # as close as his hips get
+            low = 10 <= height <= 26                            # MANTLE_MIN, MANTLE_MAX
+
+            # Up from a standstill
+            for away in range(0, 44, 4):
+                stand_at(game, side - way * away, base, way < 0)
+                game.hold(0, up=1)
+                seen = run(120, on_top)
+                if height == 27 and away < 40:                  # a ledge (LEDGE_RANGE)
+                    assert "climb" in seen and "mantle" not in seen, (height, away, seen)
+                elif not low or away >= 32:                     # MANTLE_RANGE
+                    assert set(seen) <= {"stand", "idle", "idle2"} and on_floor(), (height, away, seen)
+                else:
+                    assert mantled(seen) and [m for m in seen if m != "stand"][0] == "mantle", (height, away, seen)
+                    count += 1
+            if not low:
+                continue
+
+            # Jump from a standstill, walking and running at it
+            for away, speed in ((10, None), (20, False), (40, True), (60, True)):
+                stand_at(game, side - way * away, base, way < 0)
+                if speed is not None:
+                    game.hold(way, speed)
+                    run(40, lambda: (side - game.x) * way <= 24)
+                game.m.button0 = 1
+                seen = run(2)
+                game.m.button0 = 0
+                game.hold(0)
+                seen += run(60, on_top)
+                assert mantled(seen), (height, away, speed, seen)
+                count += 1
+
+            # A running jump from further away with up held: mantles in the air
+            stand_at(game, side - way * 110, base, way < 0)
+            game.hold(way, True)
+            run(4)
+            game.m.button0 = 1
+            run(2)
+            game.m.button0 = 0
+            game.hold(way, True, up=1)
+            seen = run(120, on_top)
+            assert mantled(seen) and "rjump" in seen, (height, seen)
+            sounds = {ep.SOUNDS[n - 1] for name, _, n in game.sounds if name == "mantle" and n <= 7}
+            assert sounds == {"jump", "hand", "step"}, sounds
+            game.check_speed()
+    print(f"room: mantled walls of 10 to 26 rows facing both ways, {count} times")
+    if png:
+        save_png(png / "mantle.png", game.m.pixels(1 + game.m.page2), 560, 192, 2, 4)
 
 
 def test_drops(program, labels, png):
@@ -1289,6 +1387,7 @@ def test_room(program, labels, png):
     test_rope(program, labels, game, put, standing_on, png)
     game.check_speed()
     test_ledge(room_program, labels, png)
+    test_mantle(room_program, labels, png)
     test_drops(room_program, labels, png)
 
     # Random play: frames() checks the picture, and he must always be in the

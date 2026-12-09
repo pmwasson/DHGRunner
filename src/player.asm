@@ -398,7 +398,10 @@ sameStep:
     jsr     checkVault          ; (keeps X)
     bcs     startVault
     jsr     tryWallRun          ; (keeps X if not)
+    bcs     done
+    jsr     tryMantle           ; (keeps X if not)
     bcc     :+
+done:
     rts
 :
     cpx     #MOVE_RUN
@@ -722,11 +725,11 @@ no:
     cpx     #MOVE_PIVOT
     beq     turned
     cpx     #MOVE_STAND
-    beq     standing
+    jeq     standing
     cpx     #MOVE_IDLE
-    beq     idle
+    jeq     idle
     cpx     #MOVE_IDLE2
-    beq     idle
+    jeq     idle
     cpx     #MOVE_RLAND
     beq     runOn
     cpx     #MOVE_VAULT
@@ -734,6 +737,8 @@ no:
     cpx     #MOVE_ROLL          ; it ends on the run's Down too
     beq     vaulted
     cpx     #MOVE_CLIMB
+    jeq     climbed
+    cpx     #MOVE_MANTLE
     jeq     climbed
     cpx     #MOVE_WALK
     beq     again

@@ -19,7 +19,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `tools/testRunner.py` assembles the game and tests it in a simulated IIe (`tools/sim6502.py`): drawing against a
-  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls and ledges), and the course (a scripted run through it). No disk image or emulator needed.
+  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), and the course (a scripted run through it). No disk image or emulator needed.
   The whole run takes about 6 minutes (room about 3.5, draw, viewer and play under a minute each). The simulator runs about 5 times
   faster than a real IIe, and skips the wait for the vertical blank when no sound is playing (`vblWaitIIe`), which doubles that. Run it after changing code
   or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room` or `course`; `--png DIR` saves pictures).
@@ -104,7 +104,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 | rjump | Running jump | 6 | Over a pit: push off, split, leg cycle, reach, land |
 | vault | Kong vault | 8 | Dive, both hands plant, knees tuck through (the user chose this over a lazy vault) |
 | climb | Ledge grab and climb | 7 | Reach, grab, hang (hold 3), pull up, mantle, crouch, stand |
-| mantle | Short-wall mantle | 6 | Wall about 13 rows: hands on top, knee up, no hang |
+| mantle | Short-wall mantle | 6 | Drawn for a 13-row wall (the game does 10 to 26): hands on top, knee up, no hang |
 | wallrun | Wall run | 5 | Two steps up a tall wall; last frame = climb's Grab, so it chains into Hang |
 | slide | Slide | 6 | Under an overhang with about 11 rows of clearance. **Dropped from the plan** (the user's choice): no overhangs or ceiling collisions, and down stays simple. Only in the viewer |
 | roll | Landing roll | 8 | Drop, absorb, forward roll (one tucked pose rotated), come up running |
@@ -180,9 +180,8 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 
 - **Built:** left/right runs, with **button 1 held = careful walk** (the user tried it the other way round and changed it:
   he mostly runs, and run + jump should be easy). Also closed-apple, and the arrow keys work without a joystick. Running the other way triggers the turnaround; from a walk or stand it's the pivot.
-- Button 0 (or open-apple): jump. **Built:** standing or walking = standing jump, running = running jump, box ahead = kong vault, wall ahead (running) = wall run.
-- Up/down (joystick or arrow keys): **built** for hanging ropes and ledges, see Ropes and Ledges. Still to come:
-- Up: the short mantle for low walls.
+- Button 0 (or open-apple): jump. **Built:** standing or walking = standing jump, running = running jump, box ahead = kong vault, low wall ahead = mantle, tall wall ahead (running) = wall run.
+- Up/down (joystick or arrow keys): **built** for hanging ropes, ledges and the mantle, see Ropes and Ledges. Still to come:
 - Down: drop from a ledge or rope; held on landing = roll. **No slide** (the user dropped it: no overhangs, and fewer jobs for down).
 - Let go: **built**, a run brakes first. After about 3 s he goes to Idle 1 or 2 at random, with a random pause first.
 
@@ -265,6 +264,13 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   he's already past it, so his foot never goes into the wall), then the steps' own dx; upward he moves evenly from Plant to
   Grab (`WALLRUN_FRAMES`, 12 game frames) to the hang, stretched or squashed for the wall's height. At Grab he goes into
   the climb, so he hangs until up is held. Sounds: runstep on Plant and Step up, jump on Push.
+- **Mantle:** walls `MANTLE_MIN` (10) to `MANTLE_MAX` (26) rows. At Hands down his feet are 10 rows below his hand, so the
+  lowest leaves them on the floor and the tallest is the height of a jump; ledges start at 27, so with the wall run every
+  wall from 10 to 48 rows has a way up. Up or jump facing one within `MANTLE_RANGE` (32 pixels), from a stand, walk or run,
+  starts at Reach (the Approach is the run's Contact). During Reach (`MANTLE_FRAMES`, 8 game frames) he moves evenly to
+  Hands down with his hand on the corner pixel, then the steps' own motion takes him onto the top, and `climbed` stands
+  him there. Up held in the air also mantles a low wall his hands reach (`tryLedge`). Sounds: jump on Reach, hand on Hands
+  down, step on Crouch. Level 1 has no low wall yet: the test moves the room's wall (`wall_game`).
 
 ### Ropes
 
@@ -339,9 +345,33 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 **Starting point:** a non-scrolling test room with joystick controls and a few obstacles at fixed, known
 positions (walls, boxes, ropes, a pit) to tune the feel before choosing a structure.
 
+## Full game (planned: the user's design)
+
+- **Three courses: tutorial, standard and expert.** Standard and expert are each 8-12 timed rooms, played in order.
+- **Tutorial:** one tiny room per move, with a line of text saying how to do it, in the font at the top ("PRESS > TO
+  RUN", "PRESS [ TO JUMP"). Each room shows just that move: run = a single floor with the start and the exit; jump = the
+  same with a pit. **The one place he can "die":** falling into a tutorial pit restarts the room (everywhere else there's
+  still no dying).
+- **Timers:** each room has a reference time; the limit is that plus plenty of margin for standard and less for expert
+  (a factor per course, to tune). A scripted run of each room in `testRunner.py`, like `course` (15.1 s now), can measure
+  the reference and check the room can be finished in time.
+- **Best times:** the time bar has a tick mark at the best time for that room (standard and expert). Best times are saved
+  to disk (a small ProDOS file), so they last between games.
+- **Main menu:** play a full course (tutorial, standard or expert), or practice a single room, then pick it from every
+  room in the game (all three courses). Text in the font; thin dotted for anything that can't be chosen.
+- **Room selection:** rooms drawn small, as thumbnails. The level data is rows and 7-pixel columns, and only the
+  full-size drawing needs the byte alignment, so a thumbnail scales them (1/4: 140 x 48) and draws each floor, box and
+  wall as a line with the font's line routine (any pixel). A few hundred pixels a room, so about 0.1 s each.
+- **Level editor (decided):** a browser page like `preview.html`, for making the game's rooms (development only, not for
+  players to make their own). It writes the level data, and the tests read the same file.
+- **Level format:** replaces the floor table (17 entries, byte index, nearly full). Per room, compact: floors, boxes,
+  walls, ropes, plate(s), exit, start, reference time, pits that restart (tutorial), and the tutorial text; baked into
+  the 14-byte floor records when the room loads. About 100 bytes a room, so 30 rooms is about 3K: it fits in memory
+  ($955F-$BAFF is free now), or rooms can load from disk per course.
+
 ## Next steps
 
-1. The mantle for low walls, lowering himself
-   from an edge into the hang (the climb backward), the rope traverse,
+1. Lowering himself from an edge into the hang (the climb backward), the rope traverse,
    and HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s.
-2. Bake endpoints from angles and bone lengths at level start.
+2. The full game (above): level format first, then the editor, menus, tutorial, timers and best times.
+3. Bake endpoints from angles and bone lengths at level start.

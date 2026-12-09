@@ -492,6 +492,8 @@ onFloor:
 notCrouching:
     cpx     #MOVE_WALLRUN       ; moveWallRun is moving him, apart from
     jeq     wallRunStep         ; the steps' sideways motion
+    cpx     #MOVE_MANTLE
+    jeq     mantleStep
     jsr     inVaultDive
     bcc     moveDown            ; moveVault is moving him forward
     bcs     move                ; always
@@ -534,6 +536,8 @@ moveY:
     bpl     :+
     lda     moveIndex
     cmp     #MOVE_CLIMB         ; up the wall: the steps go where they go
+    beq     moveDown
+    cmp     #MOVE_MANTLE
     beq     moveDown
     jsr     checkSides
     jsr     checkEdges
