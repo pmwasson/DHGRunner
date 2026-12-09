@@ -4,7 +4,7 @@ A parkour game for the Apple IIe, written in 6502 assembly and drawn in monochro
 
 Each screen is an obstacle course. Step on the plate at the start to open the exit and start the timer, then run,
 jump, vault and climb your way to the exit before the bar across the top of the screen runs out. If time runs out
-the exit slams shut, but you can keep practicing as long as you like.
+the exit slams shut, but you can keep practicing as long as you like and then press the button to try again.
 
 The runner is a stick figure drawn with lines every frame from stored poses, not sprite bitmaps, so he can be at any
 pixel position without pre-shifted copies. He runs at a steady 30 frames a second with page flipping.
@@ -19,12 +19,13 @@ Boot `disk/dhgrunner.dsk` on an Apple IIe (enhanced), IIc or IIgs, or in an emul
 | Left / right | Left / right arrows | Run (turns around when you change direction) |
 | Button 1 held | Closed-apple held | Walk carefully (stops at edges) |
 | Button 0 | Open-apple | Jump: standing jump, running jump, or vault a box ahead |
-| Up / down | Up / down arrows | Grab a rope, climb up, slide down |
+| Up / down | Up / down arrows | Grab a rope or ledge, climb up, slide down a rope |
 | | Space | Back to the start of the course |
 | | Tab | Move viewer (arrows pick a move, Space = in place / moving, F = flip) |
 | | Esc | Quit |
 
 On a rope, left or right turns him to face the other way, and jump lets go (or leaps off with a direction held).
+Facing a wall, up jumps and grabs its top. Hanging from a ledge, up climbs onto it, and down or jump lets go.
 There is no dying and no fall damage.
 
 ## Building
@@ -55,8 +56,9 @@ counts for every pose, scripted and random play in the room, and a full run thro
 |---|---|
 | `src/game.asm` | Main loop, animation, drawing setup, move viewer |
 | `src/player.asm` | Joystick and keyboard, choosing the next move, jumps and vaults |
-| `src/room.asm` | Floors and boxes: drawing, landing, edges, collisions |
+| `src/room.asm` | Floors, boxes and walls: drawing, landing, edges, collisions |
 | `src/rope.asm` | Hanging ropes |
+| `src/ledge.asm` | Grabbing and climbing walls |
 | `src/course.asm` | Start plate, timer bar, exit |
 | `src/sound.asm` | Sound effects and tunes |
 | `src/draw.asm` | Line and head drawing, copied into both main and aux memory |

@@ -9,7 +9,7 @@
 ;   Left / right    run (joystick or arrow keys)
 ;   Button 1        held: walk (or closed-apple)
 ;   Button 0        jump (or open-apple)
-;   Up / down       ropes
+;   Up / down       ropes and ledges
 ;   Space           back to the start of the course
 ;
 ; Move viewer
@@ -414,6 +414,12 @@ quitParams:
     lda     moveIndex
     cmp     #MOVE_ROPEUP
     jeq     climb               ; tail call
+    cmp     #MOVE_CLIMB
+    bne     notHanging
+    jsr     hang
+    bcc     notHanging
+    rts                         ; hanging still, or let go
+notHanging:
     jsr     moveVault
 :
     bit     dropState
@@ -469,12 +475,17 @@ moveLeft:
     sta     runnerX+1
 
 moveY:
-    jsr     checkSides
     bit     playing
     bpl     :+
+    lda     moveIndex
+    cmp     #MOVE_CLIMB         ; up the wall: the steps go where they go
+    beq     moveDown
+    jsr     checkSides
     jsr     checkEdges
     jcs     runOff
+    jmp     moveDown
 :
+    jsr     checkSides
 moveDown:
     ldy     #STEP_DY
     clc
@@ -1059,10 +1070,10 @@ iic:
 iie:
     lda     RDVBLBAR
     bpl     iie                 ; in blank, wait for it to end
-:
+::vblWaitIIe:                   ; (testRunner.py skips to the blank from here)
     jsr     soundStep
     lda     RDVBLBAR
-    bmi     :-                  ; drawing, wait for blank to start
+    bmi     vblWaitIIe          ; drawing, wait for blank to start
     jmp     soundTick           ; tail call
 
 iigs:
@@ -1138,5 +1149,6 @@ rowHi:
 .include "sound.asm"
 .include "room.asm"
 .include "rope.asm"
+.include "ledge.asm"
 .include "course.asm"
 .include "draw.asm"

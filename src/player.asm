@@ -7,7 +7,7 @@
 ;   Button 1        held: walk (or closed-apple)
 ;   Button 0        jump (or open-apple): straight up, forward from a run, or
 ;                   vault when heading for a box
-;   Up / down       grab a rope (see rope.asm)
+;   Up / down       grab a rope (see rope.asm), or a ledge (ledge.asm)
 ;
 ; A move can be interrupted during a step with STEP_EXIT (chooseMove), and
 ; moveEnded picks what follows when one runs out.
@@ -79,6 +79,7 @@ DIR_BACK        = 2
     sta     jumpBuffer
     sta     lateJump
     sta     grabDelay
+    sta     ledgeJump
     sta     facing              ; FACE_RIGHT
     jsr     resetCourse
     ldx     #MOVE_STAND
@@ -270,7 +271,9 @@ back:
     bit     dropState
     bpl     :+
     lda     #GRAB_AIR
-    jmp     tryGrab             ; tail call: nothing else to do in the air
+    jsr     tryGrab
+    bcs     keep
+    jmp     tryLedge            ; tail call: nothing else to do in the air
 :
     ldy     #STEP_HOLD
     lda     (stepPtr),y
@@ -283,6 +286,8 @@ back:
     jsr     tryGrab
     bcs     keep
     ldx     moveIndex
+    jsr     tryLedgeJump        ; (keeps X if not)
+    bcs     keep
     jsr     readDirection       ; (keeps X)
     cmp     #DIR_FORWARD
     beq     forward
@@ -378,6 +383,7 @@ sameStep:
     lda     #0
     sta     jumpBuffer
     sta     lateJump
+    sta     ledgeGlide
     bit     dropState
     bmi     :+                  ; a late jump
     jsr     checkVault          ; (keeps X)
@@ -397,7 +403,7 @@ running:
 .proc   takeOff
     ldx     #MOVE_JUMP
     ldy     #<-JUMP_SPEED
-    lda     #0
+    lda     ledgeGlide          ; 0 unless jumping at a wall
     jmp     leaveFloor
 .endproc
 
@@ -419,6 +425,12 @@ running:
     beq     no
 look:
     jsr     findBox             ; (keeps X)
+    ldy     boxFound            ; a box, not a wall?
+    lda     floors+FLOOR_BASE,y
+    sec
+    sbc     floors+FLOOR_ROWNUM,y
+    cmp     #BOX_HEIGHT
+    bne     no
     lda     #<VAULT_RANGE
     cmp     boxDist
     lda     #>VAULT_RANGE
@@ -550,6 +562,7 @@ done:
 .proc   landed
     lda     #DROP_NONE
     sta     dropState
+    sta     ledgeJump
     ldx     #MOVE_LAND
     lda     airSpeed
     beq     change
@@ -589,6 +602,8 @@ stop:
     beq     runOn
     cpx     #MOVE_VAULT
     beq     vaulted
+    cpx     #MOVE_CLIMB
+    jeq     climbed
     cpx     #MOVE_WALK
     beq     again
     cpx     #MOVE_RUN

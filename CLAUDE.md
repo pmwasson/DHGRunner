@@ -19,7 +19,9 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `tools/testRunner.py` assembles the game and tests it in a simulated IIe (`tools/sim6502.py`): drawing against a
-  reference, cycle counts, every move, scripted play, the room (with random play), and the course (a scripted run through it). No disk image or emulator needed. Run it after changing code
+  reference, cycle counts, every move, scripted play, the room (with random play, walls and ledges), and the course (a scripted run through it). No disk image or emulator needed.
+  The whole run takes about 6 minutes (room about 3.5, draw, viewer and play under a minute each). The simulator runs about 5 times
+  faster than a real IIe, and skips the wait for the vertical blank when no sound is playing (`vblWaitIIe`), which doubles that. Run it after changing code
   or poses (`python3 tools/testRunner.py`, or just `draw`, `viewer`, `play`, `room` or `course`; `--png DIR` saves pictures).
 - `src/game.asm` is the main program: main loop, animation, position and drawing set up, and the move viewer
   (Tab switches to it and back: arrows = previous/next move, Space = in place / moving, F = face the other way,
@@ -27,8 +29,9 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 - `src/player.asm` is playing: joystick and keyboard, and which move comes next.
 - `src/sound.asm` is the sound effects.
 - `src/rope.asm` is hanging ropes: grabbing, climbing, sliding and leaping off.
+- `src/ledge.asm` is ledges (the top corners of walls): grabbing, hanging, letting go and climbing up.
 - `src/course.asm` is the course: the start plate, the timer bar and the exit.
-- `src/room.asm` is the test room: the list of floors and boxes, drawing them, landing, edges and collisions.
+- `src/room.asm` is the test room: the list of floors, boxes and walls, drawing them, landing, edges and collisions.
 - `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
 - `disk/` has the blank ProDOS template (volume `/DHGRUNNER`) and the built `dhgrunner.dsk`. `build/` is not in git.
 
@@ -174,8 +177,8 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 - **Built:** left/right runs, with **button 1 held = careful walk** (the user tried it the other way round and changed it:
   he mostly runs, and run + jump should be easy). Also closed-apple, and the arrow keys work without a joystick. Running the other way triggers the turnaround; from a walk or stand it's the pivot.
 - Button 0 (or open-apple): jump. **Built:** standing or walking = standing jump, running = running jump, box ahead = kong vault. Not yet: wall ahead = wall run.
-- Up/down (joystick or arrow keys): **built** for hanging ropes, see Ropes. Still to come:
-- Up: grab or climb (ledge climb or short mantle depending on wall height; climbs ropes).
+- Up/down (joystick or arrow keys): **built** for hanging ropes and ledges, see Ropes and Ledges. Still to come:
+- Up: the short mantle for low walls, and the wall run for tall ones.
 - Down: slide while running; drop from a ledge or rope; held on landing = roll.
 - Let go: **built**, a run brakes first. After about 3 s he goes to Idle 1 or 2 at random, with a random pause first.
 
@@ -223,10 +226,13 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 ## Test room
 
 - A floor is a line he goes through on the way up and lands on on the way down. `Floor row, left, right` in `room.asm`,
-  with the ends in columns of 7 pixels. The bottom floor must go right across. No walls yet.
+  with the ends in columns of 7 pixels. The bottom floor must go right across.
 - A box (`Box row, left, right`, row = the line it stands on) is a floor with solid sides, 6 rows high and 2 columns wide,
   the size the vault is drawn for. Boxes go first in the list, need about 7 columns of clear floor on both sides, and
   mustn't be where he could jump up into one from below.
+- A wall (`Wall top, base, left, right`) is the same but taller and walkable on top. Only boxes (6 rows) can be vaulted.
+  Walls go after any floor that runs along their top, so he stands on that floor, not the wall. The first one (34 rows,
+  at the bottom right) replaced the two steps there (the user's choice).
 - He is on a floor while his hips are between its ends. Running goes off the edge (`runOff`). Every other move stops
   `WALK_MARGIN` before it (`checkEdges`), so braking and turning near an edge are safe too.
 
@@ -238,6 +244,17 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   box, wherever he started. From Plant on, the steps' own dx/dy take over. In the viewer and preview the drawn dx is used for
   all of it, and he goes back about 11 pixels between Dive and Plant.
 - The same idea (glide to an exact spot, then play the drawn motion) should suit the climb, mantle and wall run.
+
+### Ledges
+
+- **Only the top corners of walls** are ledges (the user's choice; floor ends aren't, so level 1 plays as before).
+  Walls `LEDGE_MIN` (27) to `LEDGE_MAX` (42) rows tall can be climbed: hanging, his feet are 25 rows below the top.
+- Up facing a wall within `LEDGE_RANGE` jumps at it (gliding to it in 4 game frames, so he grabs on the way up). Up held in
+  the air grabs any ledge his hands reach, as does a running jump at a wall with up held. Grabbing snaps him to the climb's
+  Grab step with his hand on the corner pixel.
+- He waits at Hang until up is held; held all along he climbs straight up. Down or jump lets go (`letgo`, `GRAB_DELAY`
+  as with ropes). The steps' own motion takes him up and over; `climbed` stands him on the floor along the top.
+- Sounds: hand on Grab, step on Crouch.
 
 ### Ropes
 
@@ -293,6 +310,7 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 ## Next steps
 
-1. Walls and overhangs in the room, and the moves for them (climb, mantle, wall run, slide), the rope traverse,
+1. Overhangs in the room, and the moves for walls and overhangs still to do (mantle, wall run, slide), lowering himself
+   from an edge into the hang (the climb backward), the rope traverse,
    and HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s.
 2. Bake endpoints from angles and bone lengths at level start.

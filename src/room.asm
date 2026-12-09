@@ -10,7 +10,9 @@
 ;
 ; A box is a floor (its top) with solid sides down to the floor it stands on.
 ; Its top reaches BOX_MARGIN past the sides, and that's as close as he can get
-; to it lower down, so he's always on it or beside it
+; to it lower down, so he's always on it or beside it. A wall is the same, but
+; taller (so he can't vault it) and wide enough to walk on. Its top corners are
+; ledges (ledge.asm)
 ;-----------------------------------------------------------------------------
 
 WALK_MARGIN     = 8             ; pixels from an edge that the walk stops
@@ -39,6 +41,16 @@ BOX_RUN         = 20*16         ; he stops running here
     .word   (left+right+1)*7*8, (left+right+1)*7*8  ; too narrow to walk on
     .byte   row
 .endmacro
+
+; Wall top, base, left, right: the row of its top line and of the floor it
+; stands on, and its first and last column
+.macro  Wall top, base, left, right
+    .byte   top, left, right
+    .word   (top-1)*16
+    .word   (left*7-BOX_MARGIN)*16, ((right+1)*7+BOX_MARGIN)*16-1
+    .word   (left*7+WALK_MARGIN)*16, ((right+1)*7-WALK_MARGIN)*16
+    .byte   base
+.endmacro
 FLOOR_ROWNUM    = 0             ; 0 = end of the list
 FLOOR_COLS      = 1
 FLOOR_TOP       = 3             ; where his feet go
@@ -46,7 +58,7 @@ FLOOR_LEFT      = 5
 FLOOR_RIGHT     = 7
 FLOOR_WALKLEFT  = 9
 FLOOR_WALKRIGHT = 11
-FLOOR_BASE      = 13            ; box: row of the line it stands on. 0 = not a box
+FLOOR_BASE      = 13            ; box or wall: row of the line it stands on. 0 = a floor
 FLOOR_SIZE      = 14
 
 ; Compare two 12.4 values: carry set if first >= second. Changes A
@@ -426,8 +438,8 @@ done:
 ;-----------------------------------------------------------------------------
 ; findBox
 ;
-; boxDist = distance (12.4) to the nearest box in front of him on this floor,
-; or at least $7f00 if there isn't one. Keeps X
+; boxDist = distance (12.4) to the nearest box or wall in front of him on this
+; floor, or at least $7f00 if there isn't one, and boxFound = which. Keeps X
 ;-----------------------------------------------------------------------------
 .proc   findBox
     txa
@@ -466,6 +478,7 @@ left:
     sta     boxDist
     lda     temp2ZP
     sta     boxDist+1
+    stx     boxFound
 next:
     txa
     clc
@@ -509,12 +522,15 @@ limitX:         .word   0               ; limitRight, limitLeft
 boxMargin:      .byte   0               ; limitBoxes
 boxHit:         .byte   0
 boxDist:        .word   0               ; findBox
+boxFound:       .byte   0
 
 ;-----------------------------------------------------------------------------
 ; Floors
 ;
 ; Either jump gets him onto a floor up to 16 rows higher. On the level, a
 ; running jump is 46 pixels long (6 1/2 columns)
+;
+; Walls: LEDGE_MIN to LEDGE_MAX rows tall to climb, after any floor on their top.
 ;
 ; Boxes: 2 columns wide, and first in the list. The vault needs about 7 columns
 ; of clear floor on both sides. Don't put one where he could jump up into it
@@ -535,14 +551,14 @@ ROOM_FLOORS     = * - floors
 ROOM_START      = * - floors
     Floor   184,  0, 79         ; bottom: he starts here. It must go right across
     Floor   150,  0, 29         ; main floor
-    Floor   150, 34, 69         ; across the pit
-    Floor   171, 70, 79         ; way back up at the right
-    Floor   158, 72, 79
+    Floor   150, 34, 79         ; across the pit, and along the wall's top
     Floor   138, 56, 65         ; up to the top floor
     Floor   125, 50, 59
     Floor   112, 30, 53         ; top floor, with another gap
     Floor   112,  8, 24
     Floor    62,  6, 22         ; high floors: from the rope
     Floor    62, 31, 50
+ROOM_WALLS      = * - floors
+    Wall    150, 184, 70, 79    ; way back up at the right: after the floor on its top
     .byte   0
 .assert * - floors < 256 - FLOOR_SIZE, error, "too many floors for a byte index"

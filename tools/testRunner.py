@@ -8,7 +8,7 @@ Exports the poses and assembles src/game.asm into build/test.*, then checks:
           and letting go of the rope
   play    walking, running, turning, stopping, idling and jumping, with the
           joystick and then with the keyboard, on one long floor
-  room    the test room: edges, the pit, the way up, boxes, ropes, and random play
+  room    the test room: edges, the pit, the way up, boxes, ropes, walls, and random play
   course  the plate, timer, exit and Space, and running the whole course
 
 Usage, from anywhere:
@@ -33,6 +33,7 @@ BUILD = ROOT / "build"
 MOVES = ep.DATA["animations"]
 NAMES = list(MOVES)
 FLOOR_SIZE = 14
+BOX_HEIGHT = 6
 VIEWER_FLOORS = 2
 PLATE_ROW, PLATE_X, EXIT_ROW, EXIT_X, EXIT_HEIGHT = 184, 126, 62, 56, 28    # course.asm
 COURSE_FRAMES = 30 * 30
@@ -194,6 +195,7 @@ class Game:
         self.m = Machine(program, 128 if joystick else 255)
         self.pc = 0x6000
         self.sounds = []        # (move, step, SND_*) for each sound started
+        self.skip_wait = True   # False to run every cycle of waitVBL
         if flat:
             table = labels["floors"]
             room = table + VIEWER_FLOORS * FLOOR_SIZE + 1
@@ -220,10 +222,16 @@ class Game:
                 for row, left, right in (self.m.main[a:a + 3] for a in self.records()
                                          if not self.m.main[a + 13])]
 
-    def boxes(self):
-        """(top row, left x, right x, row it stands on) of each box."""
+    def blocks(self):
+        """(top row, left x, right x, row it stands on) of each box and wall."""
         return [(self.m.main[a], self.m.main[a + 1] * 7, self.m.main[a + 2] * 7 + 6,
                  self.m.main[a + 13]) for a in self.records() if self.m.main[a + 13]]
+
+    def boxes(self):
+        return [b for b in self.blocks() if b[3] - b[0] == BOX_HEIGHT]
+
+    def walls(self):
+        return [b for b in self.blocks() if b[3] - b[0] != BOX_HEIGHT]
 
     def ropes(self):
         """(x, top row, bottom row) of each rope."""
@@ -239,7 +247,7 @@ class Game:
         if first not in self.lines:
             lines = {(x, row) for row, left, right in self.floors()
                      for x in range(left, right + 1)}
-            for top, left, right, base in self.boxes():
+            for top, left, right, base in self.blocks():
                 lines |= {(x, top) for x in range(left, right + 1)}
                 lines |= {(x, y) for x in (left, right) for y in range(top, base)}
             if self.get("playing"):
@@ -252,9 +260,15 @@ class Game:
     def frames(self, n):
         """Run n game frames: yields the figure's pixels on the page shown."""
         m = self.m
+        wait, ticks = self.labels["vblWaitIIe"], self.labels["soundTicks"]
         for _ in range(n):
             flips = len(m.flips)
             while len(m.flips) == flips:
+                if self.pc == wait and self.skip_wait and not m.main[ticks]:
+                    # Waiting for the vertical blank, with no sound to play:
+                    # nothing changes, so go straight to it
+                    if m.cy % FRAME < VISIBLE:
+                        m.cy += VISIBLE - m.cy % FRAME
                 if self.pc == self.labels["playTune"]:
                     self.sounds.append((self.move, self.get("stepIndex"), 99 + m.a))
                 if self.pc == self.labels["playSound"]:
@@ -837,6 +851,158 @@ def test_rope(program, labels, game, put, standing_on, png):
         save_png(png / "rope.png", strip, 640, 152)
 
 
+def stand_at(game, x, row, left=False):
+    """Stand him on the floor (not a box or wall) on this row."""
+    labels = game.labels
+    index = next(a for a in game.records() if game.m.main[a] == row and not game.m.main[a + 13]
+                 and game.m.main[a + 1] * 7 <= x <= game.m.main[a + 2] * 7 + 6)
+    game.hold(0)
+    game.m.button0 = 0
+    game.m.main[labels["floorIndex"]] = index - labels["floors"]
+    game.m.set_word(labels["runnerX"], x * 16)
+    game.m.set_word(labels["runnerY"], (row - 1) * 16)
+    game.m.main[labels["facing"]] = 0xFF if left else 0
+    game.m.main[labels["dropState"]] = 0
+    game.m.main[labels["grabDelay"]] = 0
+    game.m.main[labels["moveIndex"]] = NAMES.index("stand")
+    game.m.main[labels["stepIndex"]] = 0
+    saved = game.m.a, game.m.x, game.m.y, game.m.c, game.m.z, game.m.n, game.m.v, game.m.sp
+    game.m.call(labels["setPose"])
+    (game.m.a, game.m.x, game.m.y, game.m.c, game.m.z, game.m.n, game.m.v, game.m.sp) = saved
+    game.skip(3)
+
+
+def test_ledge(program, labels, png):
+    """Climbing the room's wall, and the same wall moved to the left, facing
+    the other way."""
+    hang = ep.bake(MOVES["climb"], MOVES["climb"]["frames"][2])[2]["n_hand"]
+    total = 0
+
+    def run(game, frames, until=None):
+        """Returns the moves seen. Checks he's never inside the wall."""
+        nonlocal total
+        seen = []
+        for _ in range(frames):
+            game.skip(1)
+            total += game.move == "climb"
+            if not seen or seen[-1] != game.move:
+                seen.append(game.move)
+            if game.move != "climb" and top - 1 < game.y <= base - 1:
+                assert not left - 4 < game.x < right + 4.9, f"inside the wall at {game.x},{game.y}"
+            if until and until():
+                break
+        return seen
+
+    def hanging():
+        if game.move != "climb" or game.get("stepIndex") != 2:
+            return False
+        hx = int(game.x) + hang[0] * way
+        assert hx == corner and int(game.y) + hang[1] == top - 1, \
+            f"hanging with his hand at {hx},{int(game.y) + hang[1]}"
+        return True
+
+    def on_top():
+        return game.get("dropState") == 0 and game.y == top - 1 and game.move != "climb"
+
+    def on_floor():
+        return game.get("dropState") == 0 and game.y == base - 1
+
+    def wall_game(cols):
+        prog = bytearray(program)
+        if cols:
+            first, last = cols
+            a = Game(program, labels).records()[-1] - 0x6000      # the wall is last
+            assert prog[a + 13] - prog[a] > BOX_HEIGHT
+            prog[a + 1:a + 3] = first, last
+            for k, v in enumerate(((first * 7 - 4) * 16, ((last + 1) * 7 + 4) * 16 - 1,
+                                   (first * 7 + 8) * 16, ((last + 1) * 7 - 8) * 16)):
+                prog[a + 5 + 2 * k:a + 7 + 2 * k] = v.to_bytes(2, "little")
+        return Game(prog, labels)
+
+    for cols, way in ((None, 1), ((1, 9), -1)):
+        game = wall_game(cols)
+        (top, left, right, base), = game.walls()
+        corner = left if way > 0 else right
+        side = (corner - 4) if way > 0 else (corner + 5)     # as close as his hips get
+
+        # Up from a standstill, near enough: jump at it, grab, climb
+        for away in range(4, 60, 4):
+            stand_at(game, side - way * away, base, way < 0)
+            game.hold(0, up=1)
+            seen = run(game, 120, on_top)
+            if away >= 40:                  # LEDGE_RANGE
+                assert set(seen) <= {"stand", "idle", "idle2"} and on_floor(), (away, seen)
+                continue
+            assert on_top() and (game.x - corner) * way > 7, (away, seen, game.x, game.y)
+            assert [m for m in seen if m != "stand"][:2] == ["jump", "climb"], (away, seen)
+
+        # Facing away: nothing
+        stand_at(game, side - way * 10, base, way > 0)
+        game.hold(0, up=1)
+        assert set(run(game, 60)) <= {"stand", "idle", "idle2"} and on_floor()
+
+        # Running at it holding up, or jumping at it holding up
+        for away in (30, 60, 90):
+            stand_at(game, side - way * away, base, way < 0)
+            game.hold(way, True, up=1)
+            seen = run(game, 150, on_top)
+            assert on_top() and "climb" in seen, (away, seen, game.x, game.y)
+        for away in (40, 60):
+            stand_at(game, side - way * away, base, way < 0)
+            game.hold(way, True)
+            run(game, 6)
+            game.m.button0 = 1
+            run(game, 2)
+            game.m.button0 = 0
+            game.hold(way, True, up=1)
+            seen = run(game, 100, on_top)
+            assert on_top() and "rjump" in seen, (away, seen, game.x, game.y)
+
+        # Jumping at it without up: stopped by it, back on the floor
+        for away in (20, 50):
+            stand_at(game, side - way * away, base, way < 0)
+            game.hold(way, True)
+            run(game, 4)
+            seen, _ = jump(game, 40)
+            run(game, 30)
+            assert "vault" not in seen and "climb" not in seen and on_floor(), seen
+            assert -0.1 <= (side - game.x) * way <= 30, game.x
+
+        # A tap of up: he hangs there. Then down or jump lets go, up climbs
+        for then in ("down", "jump", "up"):
+            stand_at(game, side - way * 12, base, way < 0)
+            game.hold(0, up=1)
+            run(game, 3)
+            game.hold(0)
+            run(game, 60)
+            assert hanging(), (game.move, game.get("stepIndex"))
+            run(game, 30)
+            assert hanging()
+            if then == "down":
+                game.hold(0, up=-1)
+                seen = run(game, 4)
+                game.hold(0, up=1)              # straight to up: no grabbing it again
+            elif then == "jump":
+                game.m.button0 = 1
+                seen = run(game, 2)
+                game.m.button0 = 0
+            else:
+                game.hold(0, up=1)
+                seen = run(game, 60, on_top)
+                assert on_top(), seen
+                continue
+            seen += run(game, 60, on_floor)
+            game.hold(0)
+            run(game, 10)
+            assert "letgo" in seen and on_floor() and game.move in ("land", "stand"), seen
+        sounds = {ep.SOUNDS[n - 1] for name, _, n in game.sounds if name == "climb" and n <= 7}
+        assert sounds == {"hand", "step"}, sounds
+        game.check_speed()
+    print(f"room: climbed the wall facing both ways ({total} game frames on it)")
+    if png:
+        save_png(png / "ledge.png", game.m.pixels(1 + game.m.page2), 560, 192, 2, 4)
+
+
 def test_room(program, labels, png):
     # The tall rope within reach of the main floor, whatever the room has now
     room_program, program = program, bytearray(program)
@@ -919,17 +1085,12 @@ def test_room(program, labels, png):
     print(f"room: crossed the pit from {2 * made.count(150)} pixels before the edge or closer")
 
     # The way back up from the bottom, and on to the top floor
-    for row, x, to in ((184, 515, 171), (171, 515, 158), (150, 430, 138), (138, 405, 125), (125, 362, 112)):
+    for row, x, to in ((150, 430, 138), (138, 405, 125), (125, 362, 112)):
         put(x, row)
         jump(game, 60)
         assert standing_on() == to, f"jumping from {row}: on {game.y + 1}"
-    put(520, 158, True)
-    game.hold(-1, True)
-    game.skip(5)                        # get running first
-    jump(game, 40)
-    assert standing_on() == 150, f"from 158: on {game.y + 1}"
     # The same steps with running jumps
-    for row, x, way, to in ((184, 480, 1, 171), (150, 360, 1, 138), (150, 485, -1, 138),
+    for row, x, way, to in ((150, 360, 1, 138), (150, 485, -1, 138),
                             (138, 440, -1, 125), (125, 405, -1, 112)):
         put(x, row, way < 0)
         game.hold(way, True)
@@ -946,15 +1107,16 @@ def test_room(program, labels, png):
     test_vault(game, put, standing_on, png)
     test_rope(program, labels, game, put, standing_on, png)
     game.check_speed()
+    test_ledge(room_program, labels, png)
 
     # Random play: frames() checks the picture, and he must always be in the
     # air or on a floor
     game = Game(room_program, labels)
     rng = random.Random(2)
     visited = set()
-    vaults = climbs = 0
-    boxes = game.boxes()
-    tops = [(top, left - 4, right + 4) for top, left, right, _ in boxes]
+    vaults = climbs = ledges = 0
+    boxes = game.blocks()
+    tops = [(top, left - 4, right + 4) for top, left, right, _ in game.boxes()]
     for turn in range(540):
         if turn % 20 == 0:              # start from each floor in turn
             row, left, right = floors[turn // 20 % len(floors)]
@@ -977,6 +1139,9 @@ def test_room(program, labels, png):
             if game.move == "ropeup":
                 climbs += 1
                 continue
+            if game.move == "climb":
+                ledges += 1
+                continue
             for top, left, right, base in boxes:
                 assert not (left - 4 < game.x < right + 5 and top - 1 < game.y <= base - 1), \
                     f"inside a box at {game.x},{game.y} ({game.move})"
@@ -987,7 +1152,7 @@ def test_room(program, labels, png):
     game.check_speed()
     print(f"room: random play stood on {len(visited)} of "
           f"{len(floors) + len(tops)} floors and boxes, {vaults} game frames of vaulting, "
-          f"{climbs} on ropes")
+          f"{climbs} on ropes, {ledges} on ledges")
     if png:
         save_png(png / "room.png", game.m.pixels(1 + game.m.page2), 560, 192, 2, 4)
 
