@@ -10,7 +10,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 ## Files
 
 - `tools/poses.json` is the source of truth for animation: bone lengths and every frame's joint angles
-  and placement for all 18 moves (102 frames).
+  and placement for all 21 moves (106 frames).
 - `tools/skeleton.py` is reference forward kinematics in Python. It reads `poses.json` and gives joint
   positions, matching the preview exactly (checked to 1e-14 on every frame). Start the exporter from it.
 - `tools/preview.html` is the interactive preview (open in a browser): plays every move in DHR mono at
@@ -18,9 +18,13 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   same maths as `skeleton.py`. Pose data also lives inline in this file; if poses change, update both
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
-- `src/game.asm` is the main program (currently the drawing test: left/right arrows = previous/next move,
-  Space = in place / moving for looping moves, F = face the other way,
-  down arrow on the rope traverse = let go and fall, Esc = quit).
+- `tools/testRunner.py` assembles the game and tests it in a simulated IIe (`tools/sim6502.py`): drawing against a
+  reference, cycle counts, every move, and scripted play. No disk image or emulator needed. Run it after changing code
+  or poses (`python3 tools/testRunner.py`, or just `draw`, `viewer` or `play`; `--png DIR` saves pictures).
+- `src/game.asm` is the main program: main loop, animation, position and drawing set up, and the move viewer
+  (Tab switches to it and back: arrows = previous/next move, Space = in place / moving, F = face the other way,
+  down on the rope traverse = let go).
+- `src/player.asm` is playing: joystick and keyboard, and which move comes next.
 - `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
 - `disk/` has the blank ProDOS template (volume `/DHGRUNNER`) and the built `dhgrunner.dsk`. `build/` is not in git.
 
@@ -77,7 +81,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 - `dx`: sideways offset for one-shot moves that cross an obstacle.
 - `hold`: how many ticks to show the frame (2 or 3 on crouches, hangs, apexes).
 
-## Moves (18 animations, 102 frames, 69 different poses)
+## Moves (21 animations, 106 frames, 69 different poses)
 
 | Key | Move | Frames | Notes |
 |---|---|---|---|
@@ -99,6 +103,9 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 | letgo | Let go | 1 | Off a rope or ledge: hands open, arms still up (drawn 1.15x long, easing back from the rope's 1.3x) |
 | fall | Fall | 2 | Arms waving, loops until his feet reach a floor. Used by every fall |
 | land | Land | 2 | Short drop: standing jump's Land, then Stand |
+| stand | Stand | 1 | Side on; after a while he goes to an idle |
+| stop | Stop | 2 | From a run: the turnaround's Brake, then Stand |
+| pivot | Pivot | 1 | Turning round from a stand or walk: the turnaround's front-on frame. `facing` flips when it ends |
 
 All frames were checked: no limb goes into a wall or box, below the ground (outside a pit), or off screen.
 Some poses are deliberately identical so moves share them and chain without a jump: the run's Contact is the Approach
@@ -128,7 +135,7 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 - Facing left (`facing` = $FF): `prepareFrame` negates each x offset with an EOR, and the + 1 goes into `anchorMod` once.
   `animate` subtracts dx instead of adding it. The turnaround's last frames are already stored facing the other way,
   so `facing` flips when the move **ends**, not partway through.
-- Total: 69 poses and 102 steps, about 2.5K. At most 85 poses (`findPose` multiplies by 27 with a byte for pose * 3).
+- Total: 69 poses and 106 steps, about 2.5K. At most 85 poses (`findPose` multiplies by 27 with a byte for pose * 3).
 - As built, the exporter writes finished endpoints; baking from angles at level start is not done yet.
 - The root (anchor) is x at the hip, y on the floor. When a hand or foot stays put between two frames, dx/dy
   comes from its rounded offsets, so it doesn't slide even a pixel.
@@ -154,22 +161,28 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 
 ## Controls (proposed, context-sensitive like Prince of Persia)
 
-- Left/right: run; pushing the opposite way triggers the turnaround.
+- **Built:** left/right walks, with **button 1 held = run** (the user's choice; also closed-apple, and the arrow keys work
+  without a joystick). Running the other way triggers the turnaround; from a walk or stand it's the pivot.
 - Button 0: jump. Standing = standing jump; running = running jump; box ahead = kong vault; wall ahead = wall run.
 - Up: grab or climb (ledge climb or short mantle depending on wall height; climbs ropes).
 - Down: slide while running; drop from a ledge or rope; held on landing = roll.
-- Walk: either **5 joystick zones** (centre, walk, run each side) or **button 1 = walk**, keeping 3 zones.
-- Let go: idle after a short delay. Give the first idle frame a long, possibly randomised hold, and pick Idle 1 or 2 at random.
+- Let go: **built**, a run brakes first. After about 3 s he goes to Idle 1 or 2 at random, with a random pause first.
 
 ### Reading the joystick cheaply
 
-The ROM PREAD wastes time in delay loops. Instead, strobe PTRIG ($C070) once per game frame, then check
+**As built** (3 zones, X only): the timer is started just before `prepareFrame`, whose time hardly varies, and tapped
+partway through it and after it, at about 91 and 160 of 255. If `prepareFrame` changes length, check the taps
+(`testRunner.py play` prints them) and adjust `PADDLE_JOINT`. PREAD is used once at startup to see if there is a joystick.
+
+The original idea: the ROM PREAD wastes time in delay loops. Instead, strobe PTRIG ($C070) once per game frame, then check
 bit 7 of the paddle inputs at a few fixed points during drawing (for example after 2, 4, 6 and 8 lines).
 The first checkpoint where the bit has dropped gives the zone. Line drawing isn't fixed length, so zone
 edges wobble: use wide bands and some hysteresis. The timers run up to about 3 ms, so strobe only once a frame.
 
 ### Transitions between moves
 
+- **Built:** `"exit": true` in the pose data sets `STEP_EXIT`. Run and walk: Contact and Passing. `chooseMove` changes move
+  only on those steps, `moveEnded` picks what follows a finished move. Walk and run swap at the same step, in stride.
 - Use exit-frame flags (for example the run's foot-contact frames). Buffer input and switch at the next exit frame.
 - Design moves to share start and end poses (wall run ends on the climb's Grab; the turnaround's front-on frame links to idle).
 - For anything else, blend two frames at runtime by averaging endpoints (an add and a shift per point).
@@ -202,7 +215,7 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 ## Next steps
 
-1. Keep him off the screen edges, or clip (there is no clipping: drawing past an edge corrupts other rows).
-2. Test room: joystick reading, obstacles, move state machine with exit frames (`STEP_EXIT` exists but no step sets it),
+1. Test room: floors, walls, boxes and pits at known positions, jumping (button 0) and the other moves,
    falls from edges, and HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s.
+2. Sound: HalfByteHero's routines, played while waiting for vertical blank.
 3. Bake endpoints from angles and bone lengths at level start.

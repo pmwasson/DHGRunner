@@ -26,7 +26,8 @@
      "n_farm": 40,
      "f_uarm": 40,
      "f_farm": 110,
-     "trav": 0
+     "trav": 0,
+     "exit": true
     },
     {
      "name": "Down",
@@ -56,7 +57,8 @@
      "n_farm": 80,
      "f_uarm": -5,
      "f_farm": 80,
-     "trav": 5.465997009340775
+     "trav": 5.465997009340775,
+     "exit": true
     },
     {
      "name": "Up (airborne)",
@@ -86,7 +88,8 @@
      "n_farm": 110,
      "f_uarm": -35,
      "f_farm": 40,
-     "trav": 10.93199401868155
+     "trav": 10.93199401868155,
+     "exit": true
     },
     {
      "name": "Down",
@@ -116,7 +119,8 @@
      "n_farm": 80,
      "f_uarm": 5,
      "f_farm": 80,
-     "trav": 16.397991028022325
+     "trav": 16.397991028022325,
+     "exit": true
     },
     {
      "name": "Up (airborne)",
@@ -1163,7 +1167,8 @@
      "f_uarm": -20,
      "f_farm": -14,
      "name": "Stand",
-     "hold": 6
+     "hold": 6,
+     "exit": true
     },
     {
      "front": true,
@@ -1179,69 +1184,8 @@
      "f_uarm": -20,
      "f_farm": -14,
      "name": "Tap: foot up",
-     "n_shinK": 0.6
-    },
-    {
-     "front": true,
-     "hip_y": 0,
-     "air": 0,
-     "lean": 0,
-     "n_thigh": 10,
-     "n_shin": 5,
-     "f_thigh": -10,
-     "f_shin": -5,
-     "n_uarm": 20,
-     "n_farm": 14,
-     "f_uarm": -20,
-     "f_farm": -14,
-     "name": "Tap: foot down"
-    },
-    {
-     "front": true,
-     "hip_y": 0,
-     "air": 0,
-     "lean": 0,
-     "n_thigh": 8,
-     "n_shin": 2,
-     "f_thigh": -10,
-     "f_shin": -5,
-     "n_uarm": 20,
-     "n_farm": 14,
-     "f_uarm": -20,
-     "f_farm": -14,
-     "name": "Tap: foot up",
-     "n_shinK": 0.6
-    },
-    {
-     "front": true,
-     "hip_y": 0,
-     "air": 0,
-     "lean": 0,
-     "n_thigh": 10,
-     "n_shin": 5,
-     "f_thigh": -10,
-     "f_shin": -5,
-     "n_uarm": 20,
-     "n_farm": 14,
-     "f_uarm": -20,
-     "f_farm": -14,
-     "name": "Tap: foot down"
-    },
-    {
-     "front": true,
-     "hip_y": 0,
-     "air": 0,
-     "lean": 0,
-     "n_thigh": 8,
-     "n_shin": 2,
-     "f_thigh": -10,
-     "f_shin": -5,
-     "n_uarm": 20,
-     "n_farm": 14,
-     "f_uarm": -20,
-     "f_farm": -14,
-     "name": "Tap: foot up",
-     "n_shinK": 0.6
+     "n_shinK": 0.6,
+     "exit": true
     },
     {
      "front": true,
@@ -1257,7 +1201,74 @@
      "f_uarm": -20,
      "f_farm": -14,
      "name": "Tap: foot down",
-     "hold": 2
+     "exit": true
+    },
+    {
+     "front": true,
+     "hip_y": 0,
+     "air": 0,
+     "lean": 0,
+     "n_thigh": 8,
+     "n_shin": 2,
+     "f_thigh": -10,
+     "f_shin": -5,
+     "n_uarm": 20,
+     "n_farm": 14,
+     "f_uarm": -20,
+     "f_farm": -14,
+     "name": "Tap: foot up",
+     "n_shinK": 0.6,
+     "exit": true
+    },
+    {
+     "front": true,
+     "hip_y": 0,
+     "air": 0,
+     "lean": 0,
+     "n_thigh": 10,
+     "n_shin": 5,
+     "f_thigh": -10,
+     "f_shin": -5,
+     "n_uarm": 20,
+     "n_farm": 14,
+     "f_uarm": -20,
+     "f_farm": -14,
+     "name": "Tap: foot down",
+     "exit": true
+    },
+    {
+     "front": true,
+     "hip_y": 0,
+     "air": 0,
+     "lean": 0,
+     "n_thigh": 8,
+     "n_shin": 2,
+     "f_thigh": -10,
+     "f_shin": -5,
+     "n_uarm": 20,
+     "n_farm": 14,
+     "f_uarm": -20,
+     "f_farm": -14,
+     "name": "Tap: foot up",
+     "n_shinK": 0.6,
+     "exit": true
+    },
+    {
+     "front": true,
+     "hip_y": 0,
+     "air": 0,
+     "lean": 0,
+     "n_thigh": 10,
+     "n_shin": 5,
+     "f_thigh": -10,
+     "f_shin": -5,
+     "n_uarm": 20,
+     "n_farm": 14,
+     "f_uarm": -20,
+     "f_farm": -14,
+     "name": "Tap: foot down",
+     "hold": 2,
+     "exit": true
     }
    ]
   },
@@ -1278,7 +1289,8 @@
      "f_uarm": -20,
      "f_farm": -14,
      "name": "Stand",
-     "hold": 5
+     "hold": 5,
+     "exit": true
     },
     {
      "front": true,
@@ -1293,7 +1305,8 @@
      "n_farm": -30,
      "f_uarm": -20,
      "f_farm": -14,
-     "name": "Raise arm"
+     "name": "Raise arm",
+     "exit": true
     },
     {
      "front": true,
@@ -1310,7 +1323,8 @@
      "f_farm": -14,
      "name": "Check watch",
      "hold": 6,
-     "neckK": 0.1
+     "neckK": 0.1,
+     "exit": true
     },
     {
      "front": true,
@@ -1326,7 +1340,8 @@
      "f_uarm": -20,
      "f_farm": -14,
      "name": "Glance up",
-     "hold": 2
+     "hold": 2,
+     "exit": true
     },
     {
      "front": true,
@@ -1341,7 +1356,8 @@
      "n_farm": -30,
      "f_uarm": -20,
      "f_farm": -14,
-     "name": "Lower arm"
+     "name": "Lower arm",
+     "exit": true
     }
    ]
   },
@@ -1444,7 +1460,8 @@
      "n_uarm": -18,
      "n_farm": -5,
      "f_uarm": 18,
-     "f_farm": 30
+     "f_farm": 30,
+     "exit": true
     },
     {
      "name": "Down",
@@ -1472,7 +1489,8 @@
      "n_uarm": 0,
      "n_farm": 10,
      "f_uarm": 0,
-     "f_farm": 15
+     "f_farm": 15,
+     "exit": true
     },
     {
      "name": "Up",
@@ -1500,7 +1518,8 @@
      "n_uarm": 18,
      "n_farm": 30,
      "f_uarm": -18,
-     "f_farm": -5
+     "f_farm": -5,
+     "exit": true
     },
     {
      "name": "Down",
@@ -1528,7 +1547,8 @@
      "n_uarm": 0,
      "n_farm": 15,
      "f_uarm": 0,
-     "f_farm": 10
+     "f_farm": 10,
+     "exit": true
     },
     {
      "name": "Up",
@@ -1763,7 +1783,87 @@
      "n_uarm": -5,
      "n_farm": 5,
      "f_uarm": 5,
+     "f_farm": 10,
+     "exit": true
+    }
+   ]
+  },
+  "stand": {
+   "note": "Standing still, side on: the climb's Stand pose. After a while the game goes to one of the idles.",
+   "frames": [
+    {
+     "name": "Stand",
+     "hold": 2,
+     "exit": true,
+     "lean": 3,
+     "hip_y": 0,
+     "air": 0,
+     "n_thigh": 3,
+     "n_shin": 0,
+     "f_thigh": -3,
+     "f_shin": -2,
+     "n_uarm": -5,
+     "n_farm": 5,
+     "f_uarm": 5,
      "f_farm": 10
+    }
+   ]
+  },
+  "stop": {
+   "note": "Stopping from a run: the turnaround's Brake, then Stand.",
+   "frames": [
+    {
+     "name": "Brake",
+     "hold": 2,
+     "dx": 0,
+     "lean": -15,
+     "hip_y": 0,
+     "air": 0,
+     "n_thigh": 40,
+     "n_shin": 30,
+     "f_thigh": -20,
+     "f_shin": -60,
+     "n_uarm": 50,
+     "n_farm": 80,
+     "f_uarm": -20,
+     "f_farm": 30
+    },
+    {
+     "name": "Stand",
+     "hold": 2,
+     "exit": true,
+     "dx": 3,
+     "lean": 3,
+     "hip_y": 0,
+     "air": 0,
+     "n_thigh": 3,
+     "n_shin": 0,
+     "f_thigh": -3,
+     "f_shin": -2,
+     "n_uarm": -5,
+     "n_farm": 5,
+     "f_uarm": 5,
+     "f_farm": 10
+    }
+   ]
+  },
+  "pivot": {
+   "note": "Turning round while standing or walking: the turnaround's front-on Pivot. He faces the other way when it ends.",
+   "frames": [
+    {
+     "name": "Pivot (front-on)",
+     "front": true,
+     "lean": 0,
+     "hip_y": 1,
+     "air": 0,
+     "n_thigh": 12,
+     "n_shin": 8,
+     "f_thigh": -12,
+     "f_shin": -8,
+     "n_uarm": 45,
+     "n_farm": 30,
+     "f_uarm": -45,
+     "f_farm": -30
     }
    ]
   }

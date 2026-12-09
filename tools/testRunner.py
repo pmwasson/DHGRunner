@@ -1,0 +1,355 @@
+"""Test the game in a simulated Apple IIe (sim6502.py), without a disk image.
+
+Exports the poses and assembles src/game.asm into build/test.*, then checks:
+
+  draw    every step of every move, facing both ways, at all 14 alignments:
+          pixels against a reference, a clean erase, and the cycles used
+  viewer  every move in the move viewer (in place, moving, facing left),
+          and letting go of the rope
+  play    walking, running, turning, stopping and idling, with the joystick
+          and then with the keyboard
+
+Usage, from anywhere:
+    python3 tools/testRunner.py                 # everything (about 2 minutes)
+    python3 tools/testRunner.py draw play       # only some of it
+    python3 tools/testRunner.py play --png DIR  # also save pictures
+"""
+import argparse
+import struct
+import subprocess
+import sys
+import zlib
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+import exportPoses as ep
+from sim6502 import FRAME, BadOpcode, Machine
+
+ROOT = Path(__file__).resolve().parent.parent
+BUILD = ROOT / "build"
+MOVES = ep.DATA["animations"]
+NAMES = list(MOVES)
+FLOORS = {(x, y) for x in range(560) for y in (121, 180)}   # GROUND_ROW, LOWER_ROW
+POSE_TICKS = 4
+KEY_LEFT, KEY_TAB, KEY_DOWN, KEY_RIGHT, KEY_ESC, KEY_SPACE, KEY_F = (
+    0x88, 0x89, 0x8A, 0x95, 0x9B, 0xA0, 0xC6)
+
+
+def assemble():
+    """Returns the program and a dictionary of its labels."""
+    BUILD.mkdir(exist_ok=True)
+    poses = subprocess.run([sys.executable, "-B", ROOT / "tools/exportPoses.py"],
+                           check=True, capture_output=True).stdout
+    (BUILD / "poseData.asm").write_bytes(poses)
+    subprocess.run(["cl65", "-g", "--asm-include-dir", "../src", "--asm-include-dir", ".",
+                    "-t", "apple2", "-u", "__EXEHDR__", "../src/game.asm", "apple2.lib",
+                    "-o", "test.apple2", "-C", "../src/start6000.cfg", "-Ln", "test.lbl"],
+                   check=True, cwd=BUILD)
+    labels = {}
+    for line in (BUILD / "test.lbl").read_text().splitlines():
+        _, address, name = line.split()
+        labels.setdefault(name[1:], int(address, 16))
+    return (BUILD / "test.apple2").read_bytes()[0x3A:], labels     # skip the header
+
+
+def save_png(path, pixels, width, height, x_scale=2, y_scale=4):
+    rows = b"".join(
+        (b"\0" + b"".join((b"\xff" if (x, y) in pixels else b"\0") * x_scale
+                          for x in range(width))) * y_scale for y in range(height))
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data +
+                struct.pack(">I", zlib.crc32(kind + data)))
+    path.write_bytes(
+        b"\x89PNG\r\n\x1a\n" +
+        chunk(b"IHDR", struct.pack(">IIBBBBB", width * x_scale, height * y_scale, 8, 0, 0, 0, 0)) +
+        chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+# ---------------------------------------------------------------------------
+# Reference drawing
+# ---------------------------------------------------------------------------
+
+def line(a, b, dither):
+    """preview.html's Bresenham, always drawn downward."""
+    (x, y), (x1, y1) = (a, b) if a[1] <= b[1] else (b, a)
+    dx, dy = abs(x1 - x), y - y1
+    step = 1 if x < x1 else -1
+    e = dx + dy
+    out = set()
+    while True:
+        if not dither or (x + y) % 2 == 0:
+            out.add((x, y))
+        if (x, y) == (x1, y1):
+            return out
+        e2 = 2 * e
+        if e2 >= dy:
+            e += dy
+            x += step
+        if e2 <= dx:
+            e += dx
+            y += 1
+
+
+def figure(offsets, front, x, y, left):
+    """Pixels of a frame with its root at x, y. Uses the frame's own joints,
+    not the exported pose, so sharing and swapping poses are tested too."""
+    j = {k: (x - ox if left else x + ox, y + oy) for k, (ox, oy) in offsets.items()}
+    out = line(j["hip"], j["shoulder"], False) | line(j["shoulder"], j["head"], False)
+    for s in "nf":
+        dither = s == "f" and not front
+        for a, b in (("hip", s + "_knee"), (s + "_knee", s + "_foot"),
+                     ("shoulder", s + "_elbow"), (s + "_elbow", s + "_hand")):
+            out |= line(j[a], j[b], dither)
+    hx, hy = j["head"]
+    for row, half in ((-1, 2), (0, 3), (1, 3), (2, 2)):
+        out |= {(hx + i, hy + row) for i in range(-half, half + 1)}
+    return out
+
+
+def test_draw(program, labels):
+    m = Machine(program)
+    m.io(0xC000, True)                  # CLR80COL
+    m.call(labels["copyToAux"])
+    count = total = case = 0
+    worst = (0,)
+    run = []
+    for move, (name, anim) in enumerate(MOVES.items()):
+        for step, frame in enumerate(anim["frames"]):
+            offsets = ep.bake(anim, frame)[2]
+            m.main[labels["moveIndex"]] = move
+            m.main[labels["stepIndex"]] = step
+            m.call(labels["setPose"])
+            assert m.main[labels["poseTimer"]] == POSE_TICKS * frame.get("hold", 1)
+            for t in range(28):
+                left, page = t >= 14, 1 + t % 2
+                x = 60 + 14 * (case * 37 % 30) + t % 14
+                y = 70 + (case * 29 + t * 31) % 110
+                case += 1
+                for bank in (m.main, m.aux):
+                    bank[0x2000:0x6000] = bytes(0x4000)
+                m.main[labels["facing"]] = 0xFF if left else 0
+                m.main[labels["drawPage"]] = 0x20 * (page - 1)
+                m.set_word(labels["runnerX"], x * 16 + case % 16)
+                m.set_word(labels["runnerY"], y * 16)
+                where = f"{name} {step} at {x},{y} facing {'left' if left else 'right'}"
+
+                cycles = [m.call(labels["prepareFrame"]), m.call(labels["drawRunner"])]
+                assert m.rd == m.wr == 0, f"{where}: didn't return in main"
+                got, want = m.pixels(page), figure(offsets, frame.get("front"), x, y, left)
+                assert got == want, f"{where}: {len(got - want)} extra, {len(want - got)} missing"
+                assert not m.pixels(3 - page), f"{where}: drew on the other page"
+                cycles.append(m.call(labels["loadBox"]) + m.call(labels["eraseBox"]))
+                assert not m.pixels(page), f"{where}: not all erased"
+
+                count += 1
+                total += sum(cycles)
+                worst = max(worst, (sum(cycles), f"{name} {step}", cycles))
+                if name == "run":
+                    run.append(cycles)
+    print(f"draw: {count} drawings match")
+    average = [sum(c) // len(run) for c in zip(*run)]
+    print(f"  run: {sum(average)} cycles (set up, draw, erase: {average}), "
+          f"{100 * sum(average) // FRAME}% of 1/60 s")
+    print(f"  all moves: average {total // count}, worst {worst[0]} ({worst[1]})")
+
+
+# ---------------------------------------------------------------------------
+# The whole program
+# ---------------------------------------------------------------------------
+
+class Game:
+    def __init__(self, program, labels, joystick=True):
+        self.labels = labels
+        self.joystick = joystick
+        self.m = Machine(program, 128 if joystick else 255)
+        self.pc = 0x6000
+        self.skip(4)
+
+    def frames(self, n):
+        """Run n game frames: yields the figure's pixels on the page shown."""
+        m = self.m
+        for _ in range(n):
+            flips = len(m.flips)
+            while len(m.flips) == flips:
+                self.pc = m.step(self.pc)
+            if flips < 4:
+                yield set()             # still starting up
+                continue
+            lit = m.pixels(1 + m.page2)
+            assert FLOORS <= lit, f"a floor line was damaged during {self.move}"
+            body = lit - FLOORS
+            xs, ys = [x for x, _ in body], [y for _, y in body]
+            assert max(xs) - min(xs) < 62 and max(ys) - min(ys) < 40, \
+                f"more than one figure during {self.move}"
+            yield body
+
+    def skip(self, n):
+        for _ in self.frames(n):
+            pass
+
+    def press(self, key):
+        self.m.key = key
+        self.skip(3)
+
+    def get(self, label):
+        return self.m.main[self.labels[label]]
+
+    @property
+    def move(self):
+        return NAMES[self.get("moveIndex")]
+
+    @property
+    def x(self):
+        return self.m.word(self.labels["runnerX"]) / 16
+
+    def hold(self, direction, run=False):
+        """-1 = left, 0 = nothing, 1 = right."""
+        m = self.m
+        m.button1 = int(run)
+        if self.joystick:
+            m.paddle = {-1: 2, 0: 128, 1: 250}[direction]
+        else:
+            m.key_down = int(direction != 0)
+            if direction:
+                m.key = KEY_RIGHT if direction > 0 else KEY_LEFT
+
+    def check_speed(self):
+        flips = [cycle for cycle, _ in self.m.flips[4:]]
+        times = {round((b - a) / FRAME) for a, b in zip(flips, flips[1:])}
+        assert times == {2}, f"game frames took {sorted(times)} sixtieths of a second"
+
+    def check_quit(self):
+        self.m.key = KEY_ESC
+        try:
+            for _ in range(60000):
+                self.pc = self.m.step(self.pc)
+        except BadOpcode as error:
+            assert "at bf00" in str(error), error
+        else:
+            raise AssertionError("Esc didn't quit")
+
+
+def test_viewer(program, labels, png):
+    game = Game(program, labels)
+    game.press(KEY_TAB)
+    for mode in ("in place", "moving", "moving left"):
+        if mode == "moving":
+            game.press(KEY_SPACE)
+        for i, name in enumerate(NAMES):
+            assert game.move == name
+            left = mode == "moving left"
+            if (game.get("facing") == 0xFF) != left:
+                game.press(KEY_F)
+            loops = "stride" in MOVES[name]
+            steps, xs = set(), []
+            for _ in game.frames(700 if loops and mode != "in place" else 160):
+                steps.add(game.get("stepIndex"))
+                xs.append(game.x)
+            assert len(steps) == len(MOVES[name]["frames"]), f"{name}: only showed {steps}"
+            if loops and MOVES[name]["travel"] != "up":
+                crossed = max(xs) - min(xs) > 400
+                assert crossed == (mode != "in place"), f"{name} {mode}: x {min(xs)}-{max(xs)}"
+            game.press(KEY_RIGHT)
+    while game.move != "rope":
+        game.press(KEY_RIGHT)
+    for wait in (5, 9, 14, 20, 27):     # let go at different points
+        game.skip(wait)
+        game.m.key = KEY_DOWN
+        seen, strip = [], set()
+        for i, body in enumerate(game.frames(80)):
+            if not seen or seen[-1] != game.move:
+                seen.append(game.move)
+            if i < 32 and i % 2 == 0:
+                left = min(x for x, _ in body)
+                strip |= {(x - left + 5 + i * 22, y - 115) for x, y in body}
+            if len(seen) > 1 and seen[-1] == "rope":
+                break
+        assert [s for s in seen if s != "rope"] == ["letgo", "fall", "land"], seen
+        assert seen[-1] == "rope", "didn't go back to the rope"
+    if png:
+        save_png(png / "drop.png", strip, 720, 70)
+    game.check_speed()
+    game.check_quit()
+    print(f"viewer: all {len(NAMES)} moves, and the rope drop")
+
+
+# What is held, for how many game frames, and the moves that should follow
+# (> and < are the way he faces)
+RIGHT, LEFT, NOTHING = (1, False), (-1, False), (0, False)
+RUN_RIGHT, RUN_LEFT = (1, True), (-1, True)
+SCRIPT = (
+    (NOTHING, 20, "stand>"),
+    (RIGHT, 50, "walk>"),
+    (RUN_RIGHT, 50, "walk> run>"),
+    (RUN_LEFT, 70, "turn> run<"),
+    (LEFT, 40, "run< walk<"),
+    (NOTHING, 20, "walk< stand<"),
+    (RIGHT, 30, "pivot< walk>"),
+    (LEFT, 30, "walk> pivot> walk<"),
+    (RUN_RIGHT, 40, "walk< pivot< run>"),
+    (NOTHING, 40, "stop> stand>"),
+    (RUN_RIGHT, 200, "run> stop> stand>"),          # to the right side
+    (RUN_LEFT, 400, "pivot> run< stop< stand<"),    # to the left side
+    (RUN_RIGHT, 45, "pivot< run>"),
+    (RUN_LEFT, 12, "turn>"),
+    (NOTHING, 50, "turn> stand<"),                  # let go during the turn
+    (NOTHING, 500, None),                           # goes to the idles
+    (LEFT, 20, "walk<"),
+)
+
+
+def test_play(program, labels, png):
+    for joystick in (True, False):
+        game = Game(program, labels, joystick)
+        for number, (held, frames, want) in enumerate(SCRIPT):
+            game.hold(*held)
+            seen, strip = [], set()
+            for i, body in enumerate(game.frames(frames)):
+                now = game.move + ("<" if game.get("facing") else ">")
+                if not seen or seen[-1] != now:
+                    seen.append(now)
+                if i < 64 and i % 4 == 0:
+                    left = min(x for x, _ in body)
+                    strip |= {(x - left + 5 + i * 11, y - 90) for x, y in body}
+            where = f"{'joystick' if joystick else 'keyboard'} script line {number}"
+            if want is None:
+                assert seen[-1][:4] == "idle", f"{where}: {seen}"
+            else:
+                assert seen == want.split(), f"{where}: expected {want}, got {seen}"
+            assert 32 <= game.x <= 527, f"{where}: x = {game.x}"
+            if png and joystick:
+                save_png(png / f"play{number:02d}.png", strip, 720, 34)
+        game.check_speed()
+        game.check_quit()
+        if joystick:                    # two taps a frame, at about 1/3 and 2/3
+            taps = [t // 11 for t in game.m.taps[8:]]
+            first, second = taps[0::2], taps[1::2]
+            print(f"play: paddle tapped at {min(first)}-{max(first)} "
+                  f"and {min(second)}-{max(second)} of 255")
+            assert 70 < min(first) and max(first) < 105 and 150 < min(second) and max(second) < 185
+    print("play: joystick and keyboard scripts")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Test the game in a simulated Apple IIe")
+    parser.add_argument("tests", nargs="*", metavar="draw viewer play")
+    parser.add_argument("--png", type=Path, help="folder to save pictures in")
+    args = parser.parse_args()
+    if set(args.tests) - {"draw", "viewer", "play"}:
+        parser.error("the tests are draw, viewer and play")
+    if args.png:
+        args.png.mkdir(parents=True, exist_ok=True)
+    program, labels = assemble()
+    print(f"assembled: {len(program)} bytes")
+    if not args.tests or "draw" in args.tests:
+        test_draw(program, labels)
+    if not args.tests or "viewer" in args.tests:
+        test_viewer(program, labels, args.png)
+    if not args.tests or "play" in args.tests:
+        test_play(program, labels, args.png)
+    print("all passed")
+
+
+if __name__ == "__main__":
+    main()

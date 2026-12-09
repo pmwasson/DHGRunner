@@ -1,15 +1,21 @@
 ;-----------------------------------------------------------------------------
 ; Paul Wasson - 2026
 ;-----------------------------------------------------------------------------
-; DHGR Runner: drawing test
+; DHGR Runner
 ;
-; Plays the moves with page flipping.
-;   Left    previous move
-;   Right   next move
-;   Space   in place / moving (looping moves; one-shot moves always move)
-;   F       face the other way
-;   Down    rope traverse: let go, fall to the lower line, then start again
-;   Esc     quit to ProDOS
+; Esc quits to ProDOS, Tab switches between
+;
+; Playing (player.asm)
+;   Left / right    walk (joystick or arrow keys)
+;   Button 1        held: run (or closed-apple)
+;
+; Move viewer
+;   Left / right    previous / next move
+;   Space           in place / moving (looping moves; one-shot moves always
+;                   move)
+;   F               face the other way
+;   Down            rope traverse: let go, fall to the lower line, then start
+;                   again
 ;-----------------------------------------------------------------------------
 
 .include "defines.asm"
@@ -28,13 +34,15 @@ GROUND_ROW      = FLOOR_ROW+1   ; the line below them
 LOWER_FLOOR     = 179           ; where he lands after letting go of the rope
 LOWER_ROW       = LOWER_FLOOR+1 ; the line below that
 START_X         = 280
-LEFT_X          = 32            ; moving: past one of these, wrap to the other
+LEFT_X          = 32            ; viewer: past one of these, wrap to the other
 RIGHT_X         = 512           ; side (multiples of 16: only the high byte is
                                 ; tested)
-TOP_ROW         = 48            ; climbing: back to the start above this (same)
+TOP_ROW         = 48            ; viewer, climbing: back to the start above this (same)
 
 GRAVITY         = 4             ; added to fallSpeed each game frame (1/16 rows)
 MAX_FALL        = 8*16          ; fastest fall, 8 rows a game frame
+
+PADDLE_JOINT    = 4             ; prepareFrame taps the paddle after this joint
 
 ; facing: also the EOR to negate an x offset (then add 1)
 FACE_RIGHT      = 0
@@ -60,6 +68,7 @@ MACHINE_IIGS    = 2
 
     jsr     checkMachine        ; doesn't return unless a 128K IIe or newer
     jsr     initMachine
+    jsr     detectJoystick
     sta     CLR80COL            ; use RAMRD/RAMWRT for aux memory
     jsr     copyToAux
 
@@ -70,8 +79,7 @@ MACHINE_IIGS    = 2
     sta     drawPage
     jsr     drawBackground
 
-    ldx     #MOVE_RUN
-    jsr     startMove
+    jsr     startPlaying
     jsr     initMonochrome      ; shows page 1, so page 2 is drawn first
 
     ; 30 fps. The work is close to 1/60 s and sometimes over, so it is split
@@ -79,8 +87,15 @@ MACHINE_IIGS    = 2
 loop:
     jsr     loadBox             ; erase what was last drawn on this page
     jsr     eraseBox
-    jsr     prepareFrame
+
+    lda     #0
+    sta     paddleTaps
+    bit     PTRIG               ; start the paddle timer
+    jsr     prepareFrame        ; taps it at about 1/3
+    jsr     paddleTap           ; about 2/3
+
     jsr     readKeys
+    jsr     readInput
     jsr     animate
     jsr     waitVBL
 
@@ -181,10 +196,43 @@ message:
 ;-----------------------------------------------------------------------------
 .proc   readKeys
     lda     KBD
-    bpl     done
+    bpl     noKey
     bit     KBDSTRB
     cmp     #KEY_ESC
     jeq     quit
+    cmp     #KEY_TAB
+    beq     switchMode
+    bit     playing
+    bpl     viewer
+
+    ; Playing: arrows. The keyboard only reports the last key pressed, so
+    ; keyDir is kept while any key is still held
+    ldx     #INPUT_LEFT
+    cmp     #KEY_LEFT
+    beq     :+
+    cmp     #KEY_RIGHT
+    bne     done
+    ldx     #INPUT_RIGHT
+:
+    stx     keyDir
+    rts
+noKey:
+    lda     KBDSTRB             ; bit 7 set while any key is down
+    bmi     :+
+    lda     #0
+    sta     keyDir
+:
+    rts
+
+switchMode:
+    lda     playing
+    eor     #$80
+    sta     playing
+    jmi     startPlaying
+    ldx     #MOVE_RUN
+    jmp     startMove
+
+viewer:
     cmp     #KEY_LEFT
     beq     previous
     cmp     #KEY_RIGHT
@@ -319,8 +367,10 @@ quitParams:
 ;-----------------------------------------------------------------------------
 ; animate
 ;
+; Playing: let the player change the move first (chooseMove).
+;
 ; Count down the step's time, then move by its root motion and go to the
-; next step. At the end a looping move carries on from where it is and a
+; next step. At the end, playing: moveEnded chooses. Viewer: a looping move carries on from where it is and a
 ; one-shot move restarts. Letting go of the rope goes let go -> fall (until
 ; he reaches the floor) -> land -> back on the rope.
 ;
@@ -328,6 +378,10 @@ quitParams:
 ; turnaround ends facing the way it wasn't, so it flips facing when it's done
 ;-----------------------------------------------------------------------------
 .proc   animate
+    bit     playing
+    bpl     :+
+    jsr     chooseMove
+:
     bit     dropState
     bpl     :+
     jsr     fall
@@ -339,6 +393,8 @@ quitParams:
     ldx     moveIndex
     lda     moveLoops,x
     bpl     move                ; one-shot: always moves
+    bit     playing
+    bmi     move
     bit     moving
     bpl     nextStep
 move:
@@ -354,13 +410,7 @@ move:
     lda     (stepPtr),y
     adc     runnerX+1
     sta     runnerX+1
-    cmp     #>(RIGHT_X*16)      ; past the right side?
-    bcc     moveY
-    lda     #<(LEFT_X*16)
-    sta     runnerX
-    lda     #>(LEFT_X*16)
-    sta     runnerX+1
-    bne     moveY               ; always
+    jmp     moveY
 
 moveLeft:
     sec
@@ -371,14 +421,9 @@ moveLeft:
     lda     runnerX+1
     sbc     (stepPtr),y
     sta     runnerX+1
-    cmp     #>(LEFT_X*16)       ; past the left side?
-    bcs     moveY
-    lda     #<(RIGHT_X*16-1)
-    sta     runnerX
-    lda     #>(RIGHT_X*16-1)
-    sta     runnerX+1
 
 moveY:
+    jsr     checkSides          ; (keeps Y)
     iny                         ; STEP_DY
     clc
     lda     (stepPtr),y
@@ -401,6 +446,8 @@ nextStep:
     bne     setPose
 
     ; End of the move
+    bit     playing
+    jmi     moveEnded
     lda     dropState
     bmi     falling
     bne     landed
@@ -422,6 +469,53 @@ landed:
     jmp     startMove
 restart:
     jmp     restartMove
+.endproc
+
+;-----------------------------------------------------------------------------
+; checkSides
+;
+; Keep runnerX on the screen. Playing: stop him at MIN_X and MAX_X. Viewer:
+; wrap to the other side. Keeps Y
+;-----------------------------------------------------------------------------
+.proc   checkSides
+    lda     runnerX+1
+    bit     playing
+    bmi     stop
+
+    cmp     #>(RIGHT_X*16)
+    bcs     wrapLeft
+    cmp     #>(LEFT_X*16)
+    bcs     done
+    ldx     #>(RIGHT_X*16-1)
+    lda     #<(RIGHT_X*16-1)
+    bne     store               ; always
+wrapLeft:
+    ldx     #>(LEFT_X*16)
+    lda     #<(LEFT_X*16)
+    jmp     store
+
+stop:
+    lda     runnerX
+    cmp     #<(MIN_X*16)
+    lda     runnerX+1
+    sbc     #>(MIN_X*16)
+    bcs     :+
+    ldx     #>(MIN_X*16)
+    lda     #<(MIN_X*16)
+    jmp     store
+:
+    lda     runnerX
+    cmp     #<(MAX_X*16)
+    lda     runnerX+1
+    sbc     #>(MAX_X*16)
+    bcc     done
+    ldx     #>(MAX_X*16)
+    lda     #<(MAX_X*16)
+store:
+    sta     runnerX
+    stx     runnerX+1
+done:
+    rts
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -636,6 +730,10 @@ jointLoop:
     clc
     adc     drawPage
     sta     jointHi,x
+    cpx     #PADDLE_JOINT
+    bne     :+
+    jsr     paddleTap
+:
     dex
     bpl     jointLoop
 
@@ -917,6 +1015,7 @@ moveIndex:      .byte   0               ; MOVE_*
 stepIndex:      .byte   0
 poseTimer:      .byte   0               ; game frames left
 facing:         .byte   FACE_RIGHT
+playing:        .byte   $80             ; bit 7: playing, clear: move viewer
 moving:         .byte   0               ; bit 7
 dropState:      .byte   DROP_NONE
 fallSpeed:      .byte   0               ; 1/16 rows a game frame
@@ -959,7 +1058,8 @@ rowHi:
 .assert POSE_RIGHT = (POSE_LEFT ^ 1), error, "prepareFrame swaps them with EOR #1"
 
 ;-----------------------------------------------------------------------------
-; Mirrored drawing code
+; Playing, and drawing (partly mirrored in aux)
 ;-----------------------------------------------------------------------------
 
+.include "player.asm"
 .include "draw.asm"

@@ -14,7 +14,7 @@ Each move is a list of steps (6 bytes):
 
     0  pose number, + STEP_SWAP to swap the near and far limbs
     1  dx, dy to the next step, signed 12.4               (2 bytes each)
-    5  duration in ticks, + STEP_EXIT if it can be interrupted (none yet)
+    5  duration in ticks, + STEP_EXIT if it can be interrupted ("exit": true)
 
 The root is the point the game moves around: x at the hip; y on the floor
 the pose stands on (pinned poses: where the feet would be standing straight).
@@ -42,7 +42,7 @@ HEAD_BELOW = 2
 MAX_WIDTH = 71          # always fits in eraseBox's 6 bytes (14 pixels each)
 FLAG_DITHER = 0x80      # pose: far limbs dithered (side view)
 STEP_SWAP = 0x80        # step: pose with near and far limbs swapped
-STEP_EXIT = 0x80        # step: can be interrupted (not set on any step yet)
+STEP_EXIT = 0x80        # step: can be interrupted ("exit" in the pose data)
 MAX_POSES = 85          # setPose works out pose * 3 in a byte
 
 
@@ -184,7 +184,7 @@ def build():
             out = [number | flag]
             for v in move:
                 out += [v & 0xFF, (v >> 8) & 0xFF]
-            steps[name].append(out + [hold])
+            steps[name].append(out + [hold | (STEP_EXIT if frame.get("exit") else 0)])
     if len(poses) > MAX_POSES:
         raise ValueError(f"{len(poses)} poses, setPose can only handle {MAX_POSES}")
     return poses, steps

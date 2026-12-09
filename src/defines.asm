@@ -64,6 +64,8 @@ RAMRDON         := $C003    ; read aux memory   $200 - $BFFF
 RAMWRTOFF       := $C004    ; write main memory $200 - $BFFF
 RAMWRTON        := $C005    ; write aux memory  $200 - $BFFF
 CLR80VID        := $C00C
+BUTTON1         := $C062    ; Bit 7 set if paddle button 1 is pressed (or closed-apple)
+GC0             := $C064    ; Bit 7 set while the paddle 0 timer is running
 SET80VID        := $C00D
 
 ; 2GS
@@ -71,6 +73,7 @@ NEWVIDEO        := $C029    ; New Video: 129=SHR, 1=None, Bit 6=Linearize, Bit 5
 
 ; ROM routines
 ;---------------------------------------------------------
+PREAD           := $FB1E    ; Read paddle X (0=hor,1=vert on joystick), result in Y
 HOME            := $FC58    ; Clear text screen
 COUT            := $FDED    ; Output a character
 IDROUTINE       := $FE1F    ; SEC, JSR: carry clear on IIgs (RTS on 8-bit machines)
@@ -85,6 +88,7 @@ CMD_QUIT        = $65
 ; Keyboard
 ;---------------------------------------------------------
 KEY_LEFT        = $88       ; CTRL_H
+KEY_TAB         = $89       ; CTRL_I
 KEY_DOWN        = $8A       ; CTRL_J
 KEY_RIGHT       = $95       ; CTRL_U
 KEY_ESC         = $9B
