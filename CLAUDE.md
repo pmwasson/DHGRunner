@@ -19,13 +19,14 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `tools/testRunner.py` assembles the game and tests it in a simulated IIe (`tools/sim6502.py`): drawing against a
-  reference, cycle counts, every move, and scripted play. No disk image or emulator needed. Run it after changing code
-  or poses (`python3 tools/testRunner.py`, or just `draw`, `viewer` or `play`; `--png DIR` saves pictures).
+  reference, cycle counts, every move, scripted play, and the room (with random play). No disk image or emulator needed. Run it after changing code
+  or poses (`python3 tools/testRunner.py`, or just `draw`, `viewer`, `play` or `room`; `--png DIR` saves pictures).
 - `src/game.asm` is the main program: main loop, animation, position and drawing set up, and the move viewer
   (Tab switches to it and back: arrows = previous/next move, Space = in place / moving, F = face the other way,
   down on the rope traverse = let go).
 - `src/player.asm` is playing: joystick and keyboard, and which move comes next.
 - `src/sound.asm` is the sound effects.
+- `src/room.asm` is the test room: the list of floors, drawing them, landing and edges.
 - `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
 - `disk/` has the blank ProDOS template (volume `/DHGRUNNER`) and the built `dhgrunner.dsk`. `build/` is not in git.
 
@@ -40,8 +41,9 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 ## Memory map
 
 - $0800-$1FFF free in both banks; $2000-$5FFF DHGR pages 1 and 2 (both banks).
-- $6000-$BAFF main: the program. Aux: only the `MIRROR` segment (`draw.asm`), copied by `copyToAux` to the
-  same addresses as in main; the rest is free.
+- $6000-$BAFF main: the program, starting with the `MIRROR` segment (`draw.asm`, whose first instruction is `jmp main`).
+- Aux: `copyToAux` copies `MIRROR` to the same addresses, $6000 up. It must end below $8000 (the linker checks).
+  $8000-$BFFF is a clean copy of the scenery: main's half of the screen, then aux's. The rest is free.
 - Zero page is shared by both banks (ALTZP is never touched), so it carries all data between the two copies.
 - 80STORE must be off (`CLR80COL`), or `HISCR` selects aux instead of page 2.
 
@@ -156,12 +158,12 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
   bank's byte, and `bitMask` is 0 at X = 0 and 8, so a crossing is found by the plot itself with no extra test.
 - There are 8 line loops: flat/steep, right/left, solid/dithered. Dither is one pattern per row in each bank.
   The head is always 4 rows (5, 7, 7, 5 pixels).
-- `eraseBox` only writes, so it stays in main: both banks in one trip down the rows, one unrolled loop per width.
-- Erase by clearing his bounding box on the back page before drawing (fits page flipping), or by redrawing with XOR.
+- `restoreBox` erases him by copying his box back from the scenery in aux, so anything can be behind him. It runs in aux,
+  both banks in one trip down the rows, one unrolled loop per width. Scenery is drawn once, by `setUpScene`.
 - Dithered limbs: plot every other pixel along the line.
-- **Measured cost** (6502 simulator): a run frame is about 9,500 cycles: 6,000 drawing, 1,900 erasing, 1,600 setup.
-  The worst pose (vault takeoff) is 10,500. A 1/60 s frame is 17,030 cycles, so he uses 56-62% of one. The loop is
-  still locked to **30 fps**, split around a vertical blank (erase and set up, wait, draw, wait, flip).
+- **Measured cost** (6502 simulator): a run frame is about 11,000 cycles: 6,100 drawing, 3,200 erasing, 1,700 setup.
+  The worst pose (vault takeoff) is 12,300. A 1/60 s frame is 17,030 cycles. The loop is locked to **30 fps**, split around
+  a vertical blank (erase and set up, wait, draw, wait, flip), so each half has plenty to spare.
 
 ## Controls (proposed, context-sensitive like Prince of Persia)
 
@@ -205,11 +207,19 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 ## Jumping
 
 - While `dropState` is `DROP_FALLING`, steps only give the poses: `fall` moves him by `fallSpeed` (signed, gravity) and
-  `airSpeed` (forward), and he lands on `floorY`. The moves' own dx/dy are only used in the viewer.
+  `airSpeed` (forward), and he lands on any floor he reaches (`findFloor`). The moves' own dx/dy are only used in the viewer.
 - Speeds are constants in `player.asm`. Standing: about 16 rows high. Running: about 11 rows high, 57 pixels long.
   If a jump is made longer, its steps must last as long (`hold`), or he goes to the `fall` loop before landing.
 - A press is remembered for `JUMP_BUFFER` game frames until an exit step. Holding the button doesn't repeat.
+- Running off an edge he can still jump for `LATE_JUMP` game frames, or the press he made just before counts.
 - A running jump landing with the direction still held runs on (`rland`), otherwise he stops on its Land.
+
+## Test room
+
+- Everything is a floor so far: a line he goes through on the way up and lands on on the way down. No walls yet.
+  `Floor row, left, right` in `room.asm`, with the ends in columns of 7 pixels. The bottom floor must go right across.
+- He is on a floor while his hips are between its ends. Running goes off the edge (`runOff`). Every other move stops
+  `WALK_MARGIN` before it (`checkEdges`), so braking and turning near an edge are safe too.
 
 ## Falling (decided)
 
@@ -222,7 +232,8 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - Landings: `land` for a short drop, the running jump's Land when moving forward, the roll with down held.
 - **The careful walk stops at edges** instead of falling. Down at the edge could lower him into the ledge hang
   (the climb backwards), and down again lets go. An edge wobble is a possible extra.
-- Built so far: the rope drop in the test program. The rest needs floors and edges, so it goes in the test room.
+- Built so far: the rope drop in the viewer, running off edges, and the walk stopping at them. Not yet: the long-drop crouch,
+  the roll and lowering himself from an edge (they need joystick up/down).
 
 ## Game structure (still weighing both)
 
@@ -239,6 +250,6 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 ## Next steps
 
-1. Test room: floors, walls, boxes and pits at known positions, the other moves (vault, climb, slide...),
-   falls from edges, and HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s.
+1. Walls and boxes in the room, and the moves for them (vault, climb, mantle, wall run, slide), ropes, joystick up/down,
+   and HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s.
 2. Bake endpoints from angles and bone lengths at level start.

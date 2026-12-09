@@ -18,6 +18,7 @@ posePtr         :=  $06     ; pose being shown (word)
 screenPtr       :=  $08     ; screen row being drawn (word)
 srcPtr          :=  $19     ; copy to aux (word)
 stepPtr         :=  $1b     ; step of the move being played (word)
+scenePtr        :=  $1d     ; saved scenery (word)
 
 ; Line drawing
 lineErr         :=  $60
@@ -30,10 +31,10 @@ lineDither      :=  $66     ; bit 7 set: dither this line
 boneIdx         :=  $67
 ditherFar       :=  $68     ; bit 7 set: dither the far bones
 
-; Erase box
+; Box to restore
 boxPtr          :=  $69     ; top left byte (word)
 boxLast         :=  $6b     ; width in bytes (per bank) - 1
-boxRows         :=  $6c     ; 0 = nothing to erase
+boxRows         :=  $6c     ; 0 = nothing to restore
 
 ; Set up by prepareFrame
 drawPage        :=  $6d     ; $00 = draw page 1, $20 = draw page 2

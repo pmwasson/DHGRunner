@@ -6,8 +6,9 @@ Exports the poses and assembles src/game.asm into build/test.*, then checks:
           pixels against a reference, a clean erase, and the cycles used
   viewer  every move in the move viewer (in place, moving, facing left),
           and letting go of the rope
-  play    walking, running, turning, stopping, idling and jumping, with the joystick
-          and then with the keyboard
+  play    walking, running, turning, stopping, idling and jumping, with the
+          joystick and then with the keyboard, on one long floor
+  room    the test room: edges, the pit, the way up, and random play
 
 Usage, from anywhere:
     python3 tools/testRunner.py                 # everything (about 2 minutes)
@@ -15,6 +16,7 @@ Usage, from anywhere:
     python3 tools/testRunner.py play --png DIR  # also save pictures
 """
 import argparse
+import random
 import struct
 import subprocess
 import sys
@@ -29,7 +31,7 @@ ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
 MOVES = ep.DATA["animations"]
 NAMES = list(MOVES)
-FLOORS = {(x, y) for x in range(560) for y in (121, 180)}   # GROUND_ROW, LOWER_ROW
+FLOOR_SIZE = 13
 POSE_TICKS = 4
 KEY_LEFT, KEY_TAB, KEY_DOWN, KEY_RIGHT, KEY_ESC, KEY_SPACE, KEY_F = (
     0x88, 0x89, 0x8A, 0x95, 0x9B, 0xA0, 0xC6)
@@ -111,6 +113,14 @@ def test_draw(program, labels):
     m = Machine(program)
     m.io(0xC000, True)                  # CLR80COL
     m.call(labels["copyToAux"])
+    # Scenery to put back: at random, some of it behind him
+    rng = random.Random(1)
+    scenery = [bytes(rng.choice((0, 0, 0, 0x7F, rng.randrange(128))) for _ in range(0x2000))
+               for _ in range(2)]
+    m.main[0x2000:0x4000], m.aux[0x2000:0x4000] = scenery
+    m.call(labels["saveBackground"])
+    assert [m.aux[0x8000:0xA000], m.aux[0xA000:0xC000]] == scenery and m.rd == m.wr == 0
+    behind = m.pixels(1)
     count = total = case = 0
     worst = (0,)
     run = []
@@ -126,8 +136,8 @@ def test_draw(program, labels):
                 x = 60 + 14 * (case * 37 % 30) + t % 14
                 y = 70 + (case * 29 + t * 31) % 110
                 case += 1
-                for bank in (m.main, m.aux):
-                    bank[0x2000:0x6000] = bytes(0x4000)
+                for bank, picture in zip((m.main, m.aux), scenery):
+                    bank[0x2000:0x6000] = picture * 2
                 m.main[labels["facing"]] = 0xFF if left else 0
                 m.main[labels["drawPage"]] = 0x20 * (page - 1)
                 m.set_word(labels["runnerX"], x * 16 + case % 16)
@@ -136,11 +146,14 @@ def test_draw(program, labels):
 
                 cycles = [m.call(labels["prepareFrame"]), m.call(labels["drawRunner"])]
                 assert m.rd == m.wr == 0, f"{where}: didn't return in main"
-                got, want = m.pixels(page), figure(offsets, frame.get("front"), x, y, left)
+                got, want = m.pixels(page), behind | figure(offsets, frame.get("front"), x, y, left)
                 assert got == want, f"{where}: {len(got - want)} extra, {len(want - got)} missing"
-                assert not m.pixels(3 - page), f"{where}: drew on the other page"
-                cycles.append(m.call(labels["loadBox"]) + m.call(labels["eraseBox"]))
-                assert not m.pixels(page), f"{where}: not all erased"
+                other = slice(0x2000 * (3 - page), 0x2000 * (4 - page))
+                assert [m.main[other], m.aux[other]] == scenery, f"{where}: drew on the other page"
+                cycles.append(m.call(labels["loadBox"]) + m.call(labels["restoreBox"]))
+                assert m.rd == m.wr == 0, f"{where}: restoreBox didn't return in main"
+                assert m.main[0x2000:0x6000] == scenery[0] * 2 and \
+                    m.aux[0x2000:0x6000] == scenery[1] * 2, f"{where}: not all erased"
 
                 count += 1
                 total += sum(cycles)
@@ -159,13 +172,39 @@ def test_draw(program, labels):
 # ---------------------------------------------------------------------------
 
 class Game:
-    def __init__(self, program, labels, joystick=True):
+    def __init__(self, program, labels, joystick=True, flat=False):
+        """flat: one floor right across on row 121 instead of the room."""
         self.labels = labels
+        self.lines = {}
         self.joystick = joystick
         self.m = Machine(program, 128 if joystick else 255)
         self.pc = 0x6000
         self.sounds = []        # (move, step, SND_*) for each sound started
+        if flat:
+            floors = labels["floors"]
+            room = floors + 2 * FLOOR_SIZE + 1
+            self.m.main[room:room + FLOOR_SIZE] = self.m.main[floors:floors + FLOOR_SIZE]
+            self.m.main[room + FLOOR_SIZE] = 0
         self.skip(4)
+        if flat:
+            self.m.set_word(labels["runnerX"], 280 * 16)
+            self.skip(2)
+
+    def floors(self):
+        """(row, left x, right x) of each floor in use."""
+        a, out = self.labels["floors"] + self.get("firstFloor"), []
+        while self.m.main[a]:
+            row, left, right = self.m.main[a:a + 3]
+            out.append((row, left * 7, right * 7 + 6))
+            a += FLOOR_SIZE
+        return out
+
+    def floor_pixels(self):
+        first = self.get("firstFloor")
+        if first not in self.lines:
+            self.lines[first] = {(x, row) for row, left, right in self.floors()
+                                 for x in range(left, right + 1)}
+        return self.lines[first]
 
     def frames(self, n):
         """Run n game frames: yields the figure's pixels on the page shown."""
@@ -176,12 +215,13 @@ class Game:
                 if self.pc == self.labels["playSound"]:
                     self.sounds.append((self.move, self.get("stepIndex"), m.x))
                 self.pc = m.step(self.pc)
-            if flips < 4:
-                yield set()             # still starting up
+            if flips < 4 or self.get("newScene"):
+                yield set()             # still starting up, or about to switch
                 continue
             lit = m.pixels(1 + m.page2)
-            assert FLOORS <= lit, f"a floor line was damaged during {self.move}"
-            body = lit - FLOORS
+            floors = self.floor_pixels()
+            assert floors <= lit, f"a floor line was damaged during {self.move}"
+            body = lit - floors
             xs, ys = [x for x, _ in body], [y for _, y in body]
             assert max(xs) - min(xs) < 62 and max(ys) - min(ys) < 40, \
                 f"more than one figure during {self.move}"
@@ -205,6 +245,10 @@ class Game:
     @property
     def x(self):
         return self.m.word(self.labels["runnerX"]) / 16
+
+    @property
+    def y(self):
+        return self.m.word(self.labels["runnerY"]) / 16
 
     def hold(self, direction, run=False):
         """-1 = left, 0 = nothing, 1 = right. Button 1 is held to walk."""
@@ -239,6 +283,7 @@ class Game:
 def test_viewer(program, labels, png):
     game = Game(program, labels)
     game.press(KEY_TAB)
+    del game.m.flips[4:-1]              # redrawing the scenery takes a while
     for mode in ("in place", "moving", "moving left"):
         if mode == "moving":
             game.press(KEY_SPACE)
@@ -332,7 +377,7 @@ def jump(game, frames, held=1):
         if not seen or seen[-1] != game.move:
             seen.append(game.move)
         step = game.get("stepIndex")
-        y = game.m.word(game.labels["runnerY"]) / 16
+        y = game.y
         hip = ep.bake(MOVES[game.move], MOVES[game.move]["frames"][step])[2]["hip"][1]
         path.append((game.move, step, game.x, y, y + hip))
     game.m.button0 = 0
@@ -352,7 +397,7 @@ def test_jumps(program, labels, png):
     for joystick in (True, False):
         for way in (1, -1):
             for wait in range(0, 16, 3):            # at any point in his stride
-                game = Game(program, labels, joystick)
+                game = Game(program, labels, joystick, flat=True)
                 if way < 0:
                     game.hold(-1)
                     game.skip(10)
@@ -390,7 +435,7 @@ def test_jumps(program, labels, png):
 
     # Into both sides of the screen
     for way, side in ((1, 527), (-1, 32)):
-        game = Game(program, labels)
+        game = Game(program, labels, flat=True)
         game.hold(way, True)
         while abs(game.x - side) > 30:
             game.skip(1)
@@ -399,7 +444,7 @@ def test_jumps(program, labels, png):
 
     if png:
         for name, run in (("jump", False), ("rjump", True)):
-            game = Game(program, labels)
+            game = Game(program, labels, flat=True)
             game.hold(int(run), run)
             game.skip(30)
             game.m.button0 = 1
@@ -413,8 +458,8 @@ def test_jumps(program, labels, png):
 
 def test_play(program, labels, png):
     for joystick in (True, False):
-        check_sounds(Game(program, labels, joystick))
-        game = Game(program, labels, joystick)
+        check_sounds(Game(program, labels, joystick, flat=True))
+        game = Game(program, labels, joystick, flat=True)
         for number, (held, frames, want) in enumerate(SCRIPT):
             game.hold(*held)
             seen, strip = [], set()
@@ -445,13 +490,131 @@ def test_play(program, labels, png):
     print("play: joystick and keyboard scripts, sounds, and jumps")
 
 
+def test_room(program, labels, png):
+    game = Game(program, labels)
+    floors = game.floors()
+    assert floors[0][0] == 150 and (184, 0, 559) in floors
+
+    def put(x, row, left=False):
+        """Stand him on the floor on this row."""
+        index = next(i for i, f in enumerate(floors) if f[0] == row and f[1] <= x <= f[2])
+        start = labels["floors"] + 2 * FLOOR_SIZE + 1
+        game.hold(0)
+        game.m.main[labels["floorIndex"]] = start - labels["floors"] + index * FLOOR_SIZE
+        game.m.set_word(labels["runnerX"], x * 16)
+        game.m.set_word(labels["runnerY"], (row - 1) * 16)
+        game.m.main[labels["facing"]] = 0xFF if left else 0
+        game.m.main[labels["dropState"]] = 0
+        game.m.main[labels["moveIndex"]] = NAMES.index("stand")
+        game.m.main[labels["stepIndex"]] = 0
+        # What setPose would do, without disturbing the program
+        saved = game.m.a, game.m.x, game.m.y, game.m.c, game.m.z, game.m.n, game.m.v, game.m.sp
+        game.m.call(labels["setPose"])
+        (game.m.a, game.m.x, game.m.y, game.m.c, game.m.z, game.m.n, game.m.v, game.m.sp) = saved
+        game.skip(3)
+
+    def standing_on():
+        assert game.get("dropState") == 0, game.move
+        return game.y + 1
+
+    # Walking stops at both ends of every floor, running goes off them
+    for row, left, right in floors:
+        for way in (1, -1):
+            edge = right if way > 0 else left
+            if edge in (0, 559):
+                continue
+            for offset in (30, 33, 37):
+                put(edge - way * offset, row, way < 0)
+                game.hold(way)
+                game.skip(120)
+                assert game.move in ("stand", "idle", "idle2") and standing_on() == row, \
+                    f"walk to {edge} on {row}: {game.move} at {game.x},{game.y}"
+                assert 7 <= abs(edge + (way > 0) - game.x) <= 9, (edge, game.x)
+                game.hold(way, True)                # now run off it
+                seen = []
+                for _ in range(60):
+                    game.skip(1)
+                    if not seen or seen[-1] != game.move:
+                        seen.append(game.move)
+                    if "rjump" in seen and game.get("dropState") == 0:
+                        break
+                runs_on = "rjump" if game.x in (32, 527) else "rland"
+                assert standing_on() > row and seen[-1] == runs_on, (edge, row, seen, game.x, game.y)
+
+    # Braking and turning near an edge don't take him off it
+    for offset in range(20, 60, 3):
+        for then in (0, -1):
+            put(200 - offset, 150)
+            game.hold(1, True)
+            while game.x < 190 and game.get("dropState") == 0:
+                game.skip(1)
+            if game.move == "run":
+                game.hold(then, True)
+                game.skip(12)
+                if game.move in ("stop", "turn", "stand"):
+                    assert standing_on() == 150
+
+    # Over the pit: pressing jump anywhere in the last stride
+    made = []
+    for early in range(0, 24, 2):
+        put(120, 150)
+        game.hold(1, True)
+        while game.x < 208 - early:
+            game.skip(1)
+        jump(game, 40)
+        made.append(standing_on() if game.get("dropState") == 0 else 0)
+    assert made[:5] == [150] * 5, f"pit: {made}"
+    print(f"room: crossed the pit from {2 * made.count(150)} pixels before the edge or closer")
+
+    # The way back up from the bottom, and on to the top floor
+    for row, x, to in ((184, 515, 171), (171, 515, 158), (150, 430, 138), (138, 405, 125), (125, 362, 112)):
+        put(x, row)
+        jump(game, 60)
+        assert standing_on() == to, f"jumping from {row}: on {game.y + 1}"
+    put(520, 158, True)
+    game.hold(-1, True)
+    game.skip(5)                        # get running first
+    jump(game, 40)
+    assert standing_on() == 150, f"from 158: on {game.y + 1}"
+    put(225, 112, True)
+    game.hold(-1, True)
+    game.skip(5)
+    jump(game, 40)
+    assert standing_on() == 112, f"top gap: on {game.y + 1}"
+    game.check_speed()
+
+    # Random play: frames() checks the picture, and he must always be in the
+    # air or on a floor
+    game = Game(program, labels)
+    rng = random.Random(2)
+    visited = set()
+    for turn in range(540):
+        if turn % 20 == 0:              # start from each floor in turn
+            row, left, right = floors[turn // 20 % len(floors)]
+            game.m.button0 = 0
+            put(max(32, min(527, rng.randrange(left, right))), row, rng.random() < 0.5)
+        game.hold(rng.choice((-1, -1, 0, 1, 1)), rng.random() < 0.8)
+        game.m.button0 = rng.random() < 0.5
+        for _ in range(rng.randrange(1, 25)):
+            game.skip(1)
+            assert 32 <= game.x <= 527 and 40 < game.y <= 183, (game.x, game.y)
+            if game.get("dropState") == 0:
+                on = [f for f in floors if f[0] == game.y + 1 and f[1] <= game.x < f[2] + 1]
+                assert on, f"standing on nothing at {game.x},{game.y} ({game.move})"
+                visited.add(on[0])
+    game.check_speed()
+    print(f"room: random play stood on {len(visited)} of {len(floors)} floors")
+    if png:
+        save_png(png / "room.png", game.m.pixels(1 + game.m.page2), 560, 192, 2, 4)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Test the game in a simulated Apple IIe")
-    parser.add_argument("tests", nargs="*", metavar="draw viewer play")
+    parser.add_argument("tests", nargs="*", metavar="draw viewer play room")
     parser.add_argument("--png", type=Path, help="folder to save pictures in")
     args = parser.parse_args()
-    if set(args.tests) - {"draw", "viewer", "play"}:
-        parser.error("the tests are draw, viewer and play")
+    if set(args.tests) - {"draw", "viewer", "play", "room"}:
+        parser.error("the tests are draw, viewer, play and room")
     if args.png:
         args.png.mkdir(parents=True, exist_ok=True)
     program, labels = assemble()
@@ -462,6 +625,8 @@ def main():
         test_viewer(program, labels, args.png)
     if not args.tests or "play" in args.tests:
         test_play(program, labels, args.png)
+    if not args.tests or "room" in args.tests:
+        test_room(program, labels, args.png)
     print("all passed")
 
 

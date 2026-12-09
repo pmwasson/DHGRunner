@@ -26,14 +26,14 @@
 ;   0800-1FFF   Free in both banks
 ;   2000-3FFF   DHGR page 1
 ;   4000-5FFF   DHGR page 2
-;   6000-BAFF   Main: program. Aux: drawing code (draw.asm) at the same
-;               addresses as in main, the rest is free
+;   6000-BAFF   Main: program, drawing code (draw.asm) first
+;   6000-7FFF   Aux: drawing code at the same addresses, the rest is free
+;   8000-BFFF   Aux: the scenery without the runner (SCENE_MAIN, SCENE_AUX)
 
 POSE_TICKS      = 4             ; game frames (1/30 s) per animation tick
-FLOOR_ROW       = 120           ; where the feet rest
+FLOOR_ROW       = 120           ; viewer: where the feet rest
 GROUND_ROW      = FLOOR_ROW+1   ; the line below them
-LOWER_FLOOR     = 179           ; where he lands after letting go of the rope
-LOWER_ROW       = LOWER_FLOOR+1 ; the line below that
+LOWER_ROW       = 180           ; the line he lands on after letting go of the rope
 START_X         = 280
 LEFT_X          = 32            ; viewer: past one of these, wrap to the other
 RIGHT_X         = 512           ; side (multiples of 16: only the high byte is
@@ -49,7 +49,7 @@ PADDLE_JOINT    = 4             ; prepareFrame taps the paddle after this joint
 FACE_RIGHT      = 0
 FACE_LEFT       = $FF
 
-; dropState: letting go of the rope
+; dropState: in the air (DROP_LANDED is only used by the viewer's rope drop)
 DROP_NONE       = 0
 DROP_LANDED     = 1
 DROP_FALLING    = $80
@@ -59,6 +59,10 @@ MACHINE_IIC     = 1
 MACHINE_IIGS    = 2
 
 .import __MIRROR_LOAD__, __MIRROR_SIZE__
+
+; The program starts here, at $6000
+.segment "MIRROR"
+    jmp     main
 
 .segment "CODE"
 
@@ -73,21 +77,19 @@ MACHINE_IIGS    = 2
     sta     CLR80COL            ; use RAMRD/RAMWRT for aux memory
     jsr     copyToAux
 
-    lda     #$00
-    sta     drawPage
-    jsr     drawBackground
-    lda     #$20
-    sta     drawPage
-    jsr     drawBackground
-
     jsr     startPlaying
+    jsr     setUpScene
     jsr     initMonochrome      ; shows page 1, so page 2 is drawn first
 
     ; 30 fps. The work is close to 1/60 s and sometimes over, so it is split
     ; around a vertical blank: every game frame is exactly two of them
 loop:
+    lda     newScene            ; switched between playing and the viewer
+    beq     :+
+    jsr     setUpScene
+:
     jsr     loadBox             ; erase what was last drawn on this page
-    jsr     eraseBox
+    jsr     restoreBox
 
     lda     #0
     sta     paddleTaps
@@ -229,7 +231,12 @@ switchMode:
     lda     playing
     eor     #$80
     sta     playing
-    jmi     startPlaying
+    ldx     #1
+    stx     newScene
+    asl                         ; carry = playing
+    jcs     startPlaying
+    lda     #VIEWER_FLOORS
+    sta     firstFloor
     ldx     #MOVE_RUN
     jmp     startMove
 
@@ -265,10 +272,6 @@ letGo:
     lda     #0
     sta     fallSpeed
     sta     airSpeed
-    lda     #<(LOWER_FLOOR*16)
-    sta     floorY
-    lda     #>(LOWER_FLOOR*16)
-    sta     floorY+1
     lda     #DROP_FALLING
     sta     dropState
     ldx     #MOVE_LETGO
@@ -304,10 +307,6 @@ next:
 .proc   restartMove
     lda     #DROP_NONE
     sta     dropState
-    lda     #<(FLOOR_ROW*16)
-    sta     floorY
-    lda     #>(FLOOR_ROW*16)
-    sta     floorY+1
     lda     #<(START_X*16)
     sta     runnerX
     lda     #>(START_X*16)
@@ -416,6 +415,10 @@ quitParams:
     bit     moving
     bpl     nextStep
 move:
+    lda     runnerX
+    sta     prevX
+    lda     runnerX+1
+    sta     prevX+1
     ldy     #STEP_DX
     bit     facing
     bmi     moveLeft
@@ -441,8 +444,13 @@ moveLeft:
     sta     runnerX+1
 
 moveY:
-    jsr     checkSides          ; (keeps Y)
-    iny                         ; STEP_DY
+    jsr     checkSides
+    bit     playing
+    bpl     :+
+    jsr     checkEdges
+    jcs     runOff
+:
+    ldy     #STEP_DY
     clc
     lda     (stepPtr),y
     adc     runnerY
@@ -452,7 +460,9 @@ moveY:
     adc     runnerY+1
     sta     runnerY+1
 
-    lda     runnerY+1           ; climbed near the top?
+    bit     playing
+    bmi     nextStep
+    lda     runnerY+1           ; viewer: climbed near the top?
     cmp     #>(TOP_ROW*16)
     bcc     restart
 
@@ -493,7 +503,7 @@ restart:
 ; checkSides
 ;
 ; Keep runnerX on the screen. Playing: stop him at MIN_X and MAX_X. Viewer:
-; wrap to the other side. Keeps Y
+; wrap to the other side
 ;-----------------------------------------------------------------------------
 .proc   checkSides
     lda     runnerX+1
@@ -620,7 +630,7 @@ done:
 ; fall
 ;
 ; One game frame in the air: move forward by airSpeed, speed up, move by
-; fallSpeed (negative on the way up), and land on floorY
+; fallSpeed (negative on the way up), and land on any floor he reaches
 ;-----------------------------------------------------------------------------
 .proc   fall
     lda     airSpeed
@@ -644,6 +654,10 @@ sides:
     jsr     checkSides
 
 moveY:
+    lda     runnerY
+    sta     prevY
+    lda     runnerY+1
+    sta     prevY+1
     lda     fallSpeed
     bmi     :+
     cmp     #MAX_FALL
@@ -665,15 +679,10 @@ fastest:
     adc     runnerY+1
     sta     runnerY+1
 
-    lda     runnerY             ; reached the floor?
-    cmp     floorY
-    lda     runnerY+1
-    sbc     floorY+1
+    bit     fallSpeed
+    bmi     done                ; going up
+    jsr     findFloor
     bcc     done
-    lda     floorY
-    sta     runnerY
-    lda     floorY+1
-    sta     runnerY+1
     bit     playing
     jmi     landed              ; tail call
     lda     #DROP_LANDED
@@ -881,7 +890,7 @@ columnOf:
 ;-----------------------------------------------------------------------------
 ; loadBox
 ;
-; Set up eraseBox with the box last drawn on page drawPage
+; Set up restoreBox with the box last drawn on page drawPage
 ;-----------------------------------------------------------------------------
 .proc   loadBox
     ldx     #0
@@ -897,59 +906,6 @@ columnOf:
     sta     boxLast
     lda     pageRows,x
     sta     boxRows
-    rts
-.endproc
-
-;-----------------------------------------------------------------------------
-; drawBackground
-;
-; Clear page drawPage in both banks and draw the two lines. Runs in main
-; and only writes to aux
-;-----------------------------------------------------------------------------
-.proc   drawBackground
-    jsr     fill                ; main
-    sta     RAMWRTON
-    jsr     fill                ; aux
-    sta     RAMWRTOFF
-    rts
-
-fill:
-    lda     #0
-    sta     screenPtr
-    lda     #$20
-    clc
-    adc     drawPage
-    sta     screenPtr+1
-    ldx     #$20
-    ldy     #0
-    tya
-:
-    sta     (screenPtr),y
-    iny
-    bne     :-
-    inc     screenPtr+1
-    dex
-    bne     :-
-
-    ldx     #GROUND_ROW
-    jsr     drawFloor
-    ldx     #LOWER_ROW
-    ; fall through
-
-; X = row: draw a line across the screen
-drawFloor:
-    lda     rowLo,x
-    sta     screenPtr
-    lda     rowHi,x
-    clc
-    adc     drawPage
-    sta     screenPtr+1
-    ldy     #39
-    lda     #$7f
-:
-    sta     (screenPtr),y
-    dey
-    bpl     :-
     rts
 .endproc
 
@@ -1085,7 +1041,6 @@ moving:         .byte   0               ; bit 7
 dropState:      .byte   DROP_NONE
 fallSpeed:      .byte   0               ; 1/16 rows a game frame, signed
 airSpeed:       .byte   0               ; forward in the air, 1/16 pixels a game frame
-floorY:         .word   FLOOR_ROW*16    ; 12.4, where a fall ends
 
 ; Box last drawn on each page (pageRows = 0: none)
 pagePtrLo:      .byte   0,0
@@ -1125,9 +1080,10 @@ rowHi:
 .assert POSE_RIGHT = (POSE_LEFT ^ 1), error, "prepareFrame swaps them with EOR #1"
 
 ;-----------------------------------------------------------------------------
-; Playing, sound, and drawing (partly mirrored in aux)
+; Playing, sound, the room, and drawing (mirrored in aux)
 ;-----------------------------------------------------------------------------
 
 .include "player.asm"
 .include "sound.asm"
+.include "room.asm"
 .include "draw.asm"

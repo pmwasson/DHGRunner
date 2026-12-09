@@ -32,76 +32,6 @@ done:
 .endmacro
 
 ;=============================================================================
-; Main memory only
-;=============================================================================
-
-.segment "CODE"
-
-;-----------------------------------------------------------------------------
-; eraseBox
-;
-; Clear boxRows rows of boxLast+1 bytes from boxPtr, in both banks. It only
-; writes, so it can stay in main. One unrolled loop per width
-;-----------------------------------------------------------------------------
-
-BOX_WIDTHS      = 6             ; widest box in bytes (exportPoses.py checks)
-
-.macro  ClearRows width
-    .local  rowLoop
-rowLoop:
-    lda     #0
-    ldy     #width-1
-    sta     (screenPtr),y
-    .repeat width-1
-    dey
-    sta     (screenPtr),y
-    .endrepeat
-    sta     RAMWRTON            ; aux
-    sta     (screenPtr),y
-    .repeat width-1
-    iny
-    sta     (screenPtr),y
-    .endrepeat
-    sta     RAMWRTOFF           ; main
-    NextRow
-    dex
-    bne     rowLoop
-    rts
-.endmacro
-
-.proc   eraseBox
-    ldx     boxRows
-    beq     done
-    lda     boxPtr
-    sta     screenPtr
-    lda     boxPtr+1
-    sta     screenPtr+1
-    ldy     boxLast
-    lda     clearHi,y           ; jump to clear1..clear6
-    pha
-    lda     clearLo,y
-    pha
-    clc                         ; for NextRow
-done:
-    rts
-
-clear1: ClearRows 1
-clear2: ClearRows 2
-clear3: ClearRows 3
-clear4: ClearRows 4
-clear5: ClearRows 5
-clear6: ClearRows 6
-
-clearLo:
-    .byte   <(clear1-1), <(clear2-1), <(clear3-1)
-    .byte   <(clear4-1), <(clear5-1), <(clear6-1)
-clearHi:
-    .byte   >(clear1-1), >(clear2-1), >(clear3-1)
-    .byte   >(clear4-1), >(clear5-1), >(clear6-1)
-.assert * - clearHi = BOX_WIDTHS, error, "one clear loop per width"
-.endproc
-
-;=============================================================================
 ; Main and aux memory
 ;=============================================================================
 
@@ -136,6 +66,131 @@ clearHi:
     sta     screenPtr
 done:
     rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; Scenery
+;
+; A clean copy of the screen without the runner, all in aux: what belongs in
+; main at SCENE_MAIN and in aux at SCENE_AUX, each laid out like a page
+;-----------------------------------------------------------------------------
+SCENE_MAIN      = $8000
+SCENE_AUX       = $a000
+.assert __MIRROR_LOAD__ + __MIRROR_SIZE__ <= SCENE_MAIN, lderror, "MIRROR overlaps the scenery in aux"
+
+;-----------------------------------------------------------------------------
+; saveBackground
+;
+; Copy page 1 to the scenery. Call from main, returns in main
+;-----------------------------------------------------------------------------
+.proc   saveBackground
+    sta     RAMWRTON
+    lda     #>SCENE_MAIN
+    jsr     copy                ; from main
+    sta     RAMRDON             ; (carries on in aux)
+    lda     #>SCENE_AUX
+    jsr     copy                ; from aux
+    sta     RAMRDOFF
+    sta     RAMWRTOFF
+    rts
+
+copy:
+    sta     scenePtr+1
+    lda     #$20
+    sta     screenPtr+1
+    tax                         ; $20 pages
+    ldy     #0
+    sty     scenePtr
+    sty     screenPtr
+:
+    lda     (screenPtr),y
+    sta     (scenePtr),y
+    iny
+    bne     :-
+    inc     screenPtr+1
+    inc     scenePtr+1
+    dex
+    bne     :-
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; restoreBox
+;
+; Erase the runner: copy boxRows rows of boxLast+1 bytes at boxPtr back from
+; the scenery, in both banks. Runs in aux, to read it. One unrolled loop per
+; width. Call from main, returns in main
+;-----------------------------------------------------------------------------
+
+BOX_WIDTHS      = 6             ; widest box in bytes (exportPoses.py checks)
+
+.macro  RestoreRows width
+    .local  rowLoop
+rowLoop:
+    lda     screenPtr
+    sta     scenePtr
+    lda     screenPtr+1
+    and     #$1f
+    ora     #>SCENE_MAIN
+    sta     scenePtr+1
+    ldy     #width-1
+    lda     (scenePtr),y
+    sta     (screenPtr),y
+    .repeat width-1
+    dey
+    lda     (scenePtr),y
+    sta     (screenPtr),y
+    .endrepeat
+    lda     scenePtr+1
+    ora     #>(SCENE_MAIN ^ SCENE_AUX)
+    sta     scenePtr+1
+    sta     RAMWRTON            ; aux
+    lda     (scenePtr),y
+    sta     (screenPtr),y
+    .repeat width-1
+    iny
+    lda     (scenePtr),y
+    sta     (screenPtr),y
+    .endrepeat
+    sta     RAMWRTOFF           ; main
+    NextRow
+    dex
+    bne     rowLoop
+    sta     RAMRDOFF
+    rts
+.endmacro
+
+.proc   restoreBox
+    ldx     boxRows
+    beq     done
+    lda     boxPtr
+    sta     screenPtr
+    lda     boxPtr+1
+    sta     screenPtr+1
+    sta     RAMRDON             ; (carries on in aux)
+    ldy     boxLast
+    lda     rowsHi,y            ; jump to rows1..rows6
+    pha
+    lda     rowsLo,y
+    pha
+    clc                         ; for NextRow
+done:
+    rts
+
+rows1:  RestoreRows 1
+rows2:  RestoreRows 2
+rows3:  RestoreRows 3
+rows4:  RestoreRows 4
+rows5:  RestoreRows 5
+rows6:  RestoreRows 6
+
+rowsLo:
+    .byte   <(rows1-1), <(rows2-1), <(rows3-1)
+    .byte   <(rows4-1), <(rows5-1), <(rows6-1)
+rowsHi:
+    .byte   >(rows1-1), >(rows2-1), >(rows3-1)
+    .byte   >(rows4-1), >(rows5-1), >(rows6-1)
+.assert * - rowsHi = BOX_WIDTHS, error, "one loop per width"
 .endproc
 
 ;-----------------------------------------------------------------------------

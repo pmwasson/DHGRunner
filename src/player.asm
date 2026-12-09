@@ -11,6 +11,7 @@
 ; moveEnded picks what follows when one runs out.
 ;-----------------------------------------------------------------------------
 
+ROOM_X          = 100           ; where he starts
 MIN_X           = 32            ; as close to the sides as he can get (there is
 MAX_X           = 527           ; no clipping)
 
@@ -35,6 +36,9 @@ RJUMP_SPEED     = 40            ; running: 19 game frames, about 11 rows high
 RJUMP_FORWARD   = 48            ; and 57 pixels long
 JUMP_TAKEOFF    = 1             ; steps: both skip what comes before this
 RJUMP_LAND      = 5
+RUNOFF_FORWARD  = 24            ; running off an edge: as fast as the run
+RUNOFF_STEP     = 3             ; of the running jump: Leg cycle
+LATE_JUMP       = 4             ; game frames he can still jump after running off
 JUMP_BUFFER     = 8             ; game frames a press is remembered for
 
 IDLE_WAIT       = 10            ; times through MOVE_STAND (about 1/4 s each)
@@ -49,6 +53,8 @@ DIR_BACK        = 2
 
 ;-----------------------------------------------------------------------------
 ; startPlaying
+;
+; Stand on the first floor of the room
 ;-----------------------------------------------------------------------------
 .proc   startPlaying
     lda     #0
@@ -56,8 +62,16 @@ DIR_BACK        = 2
     sta     inputState
     sta     idleCount
     sta     jumpBuffer
+    sta     lateJump
     ldx     #MOVE_STAND
-    jmp     startMove           ; tail call
+    jsr     startMove
+    lda     #<(ROOM_X*16)
+    sta     runnerX
+    lda     #>(ROOM_X*16)
+    sta     runnerX+1
+    ldx     #ROOM_FLOORS
+    stx     firstFloor
+    jmp     standOnFloor        ; tail call
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -141,7 +155,9 @@ paddleInput:
 ; readDirection
 ;
 ; A = DIR_*: which way he is being pushed, compared to the way he faces.
-; Forward is DIR_NONE when he's already at that side of the screen
+; Forward is DIR_NONE when he's already at that side of the screen, or
+; walking and at the edge of the floor
+; Keeps X
 ;-----------------------------------------------------------------------------
 .proc   readDirection
     lda     inputState
@@ -175,6 +191,11 @@ faceLeft:
     cmp     #>(MIN_X*16)
     beq     none
 forward:
+    bit     inputState          ; INPUT_RUN
+    bmi     :+
+    jsr     atEdge              ; (keeps X)
+    bcs     none
+:
     lda     #DIR_FORWARD
     rts
 back:
@@ -190,6 +211,14 @@ back:
 ;-----------------------------------------------------------------------------
 .proc   chooseMove
     jsr     random              ; so it depends on when things are pressed
+
+    lda     lateJump            ; just ran off an edge?
+    beq     :+
+    dec     lateJump
+    ldx     #MOVE_RUN
+    lda     jumpBuffer
+    jne     startJump
+:
 
     ldy     #STEP_HOLD
     lda     (stepPtr),y
@@ -289,6 +318,7 @@ sameStep:
 .proc   startJump
     lda     #0
     sta     jumpBuffer
+    sta     lateJump
     cpx     #MOVE_RUN
     beq     running
     ldx     #MOVE_JUMP
@@ -318,6 +348,29 @@ running:
 .endproc
 
 ;-----------------------------------------------------------------------------
+; runOff
+;
+; He just ran off the edge of a floor. If jump was pressed but he wasn't at a
+; step that allows it yet, jump now. Otherwise keep going and fall, but he can
+; still jump for a moment (chooseMove)
+;-----------------------------------------------------------------------------
+.proc   runOff
+    ldx     #MOVE_RUN
+    lda     jumpBuffer
+    bne     startJump
+    sta     fallSpeed           ; 0
+    lda     #LATE_JUMP
+    sta     lateJump
+    lda     #RUNOFF_FORWARD
+    sta     airSpeed
+    lda     #DROP_FALLING
+    sta     dropState
+    ldx     #MOVE_RJUMP
+    lda     #RUNOFF_STEP
+    jmp     joinMove            ; tail call
+.endproc
+
+;-----------------------------------------------------------------------------
 ; landed
 ;
 ; He just reached the floor (from fall). Moving forward he runs on if that's
@@ -340,7 +393,7 @@ change:
 stop:
     ldx     #MOVE_RJUMP
     lda     #RJUMP_LAND
-    bne     joinMove            ; always
+    jmp     joinMove
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -443,5 +496,6 @@ paddleTaps:     .byte   0               ; 0 = left, 1 = middle, 2 = right
 keyDir:         .byte   0               ; INPUT_LEFT / INPUT_RIGHT
 inputState:     .byte   0               ; INPUT_*
 jumpBuffer:     .byte   0               ; game frames left to use a press
+lateJump:       .byte   0               ; game frames left to jump after running off
 idleCount:      .byte   0
 randomSeed:     .byte   $a5
