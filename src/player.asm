@@ -205,13 +205,16 @@ run:
     bne     startRun
 
 ; Walk and run have the same steps (Contact, Down, Passing, Up), so change
-; between them without breaking stride
+; between them without breaking stride. This step's sound has already played
 sameStep:
     txa
     eor     #MOVE_WALK ^ MOVE_RUN
     tax
     lda     stepIndex
-    jmp     joinMove
+    jsr     joinMove
+    lda     #0
+    sta     soundTicks
+    rts
 .endproc
 
 .proc   startWalk

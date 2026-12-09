@@ -14,7 +14,9 @@ Each move is a list of steps (6 bytes):
 
     0  pose number, + STEP_SWAP to swap the near and far limbs
     1  dx, dy to the next step, signed 12.4               (2 bytes each)
-    5  duration in ticks, + STEP_EXIT if it can be interrupted ("exit": true)
+    5  bits 0-3: duration in ticks
+       bits 4-6: sound to start, SND_* ("sound" in the pose data, 0 = none)
+       bit 7:    STEP_EXIT, it can be interrupted ("exit": true)
 
 The root is the point the game moves around: x at the hip; y on the floor
 the pose stands on (pinned poses: where the feet would be standing straight).
@@ -43,6 +45,9 @@ MAX_WIDTH = 71          # always fits in eraseBox's 6 bytes (14 pixels each)
 FLAG_DITHER = 0x80      # pose: far limbs dithered (side view)
 STEP_SWAP = 0x80        # step: pose with near and far limbs swapped
 STEP_EXIT = 0x80        # step: can be interrupted ("exit" in the pose data)
+STEP_TICKS = 0x0F       # step: duration
+STEP_SOUND = 0x70       # step: sound
+SOUNDS = ("step", "runstep", "skid", "land")    # 1.. (up to 7), in sound.asm's order
 MAX_POSES = 85          # setPose works out pose * 3 in a byte
 
 
@@ -180,11 +185,12 @@ def build():
             number = numbers.setdefault(record, len(numbers))
             poses.setdefault(record, []).append(where + (" swapped" if flag else ""))
             hold = frame.get("hold", 1)
-            assert 0 < hold < STEP_EXIT
+            assert 0 < hold <= STEP_TICKS, f"{where}: hold {hold}"
+            sound = SOUNDS.index(frame["sound"]) + 1 if "sound" in frame else 0
             out = [number | flag]
             for v in move:
                 out += [v & 0xFF, (v >> 8) & 0xFF]
-            steps[name].append(out + [hold | (STEP_EXIT if frame.get("exit") else 0)])
+            steps[name].append(out + [hold | sound << 4 | (STEP_EXIT if frame.get("exit") else 0)])
     if len(poses) > MAX_POSES:
         raise ValueError(f"{len(poses)} poses, setPose can only handle {MAX_POSES}")
     return poses, steps
@@ -206,6 +212,11 @@ def main():
         print(f"STEP_{field:11s}= {offset}")
     print(f"\nSTEP_SWAP       = ${STEP_SWAP:02X}     ; in STEP_POSE")
     print(f"STEP_EXIT       = ${STEP_EXIT:02X}     ; in STEP_HOLD")
+    print(f"STEP_SOUND      = ${STEP_SOUND:02X}     ; in STEP_HOLD")
+    print(f"STEP_TICKS      = ${STEP_TICKS:02X}     ; in STEP_HOLD\n")
+    for i, name in enumerate(SOUNDS):
+        print(f"SND_{name.upper():12s}= {i + 1}")
+    print(f"SOUND_COUNT     = {len(SOUNDS)}")
 
     def data(values):
         print("    .byte   " + ",".join(f"${b:02X}" for b in values))

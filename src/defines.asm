@@ -64,6 +64,7 @@ RAMRDON         := $C003    ; read aux memory   $200 - $BFFF
 RAMWRTOFF       := $C004    ; write main memory $200 - $BFFF
 RAMWRTON        := $C005    ; write aux memory  $200 - $BFFF
 CLR80VID        := $C00C
+SPEAKER         := $C030    ; Any access toggles the speaker
 BUTTON1         := $C062    ; Bit 7 set if paddle button 1 is pressed (or closed-apple)
 GC0             := $C064    ; Bit 7 set while the paddle 0 timer is running
 SET80VID        := $C00D

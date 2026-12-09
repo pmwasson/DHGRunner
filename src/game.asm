@@ -522,7 +522,7 @@ done:
 ; setPose
 ;
 ; Point stepPtr at step stepIndex of move moveIndex and posePtr at its pose,
-; start its timer
+; start its timer and its sound
 ;-----------------------------------------------------------------------------
 .assert STEP_SIZE = 6, error, "setPose multiplies by 6"
 
@@ -540,7 +540,7 @@ done:
 
     ldy     #STEP_HOLD
     lda     (stepPtr),y
-    and     #<~STEP_EXIT
+    and     #STEP_TICKS
     tax
     lda     #0
     clc
@@ -550,6 +550,16 @@ done:
     bne     :-
     sta     poseTimer
 
+    lda     (stepPtr),y         ; STEP_HOLD
+    and     #STEP_SOUND
+    beq     :+
+    lsr
+    lsr
+    lsr
+    lsr
+    tax
+    jsr     playSound
+:
     ldy     #STEP_POSE
     lda     (stepPtr),y
     ; fall through
@@ -966,7 +976,8 @@ done:
 ;-----------------------------------------------------------------------------
 ; waitVBL (from HalfByteHero)
 ;
-; Wait for the start of vertical blank
+; Wait for the start of vertical blank, playing the current sound meanwhile
+; (soundStep), then advance it one tick (soundTick)
 ;   IIe:  RDVBLBAR bit 7 is 0 during vertical blank
 ;   IIgs: RDVBLBAR bit 7 is 1 during vertical blank (inverted)
 ;   IIc:  RDVBLBAR bit 7 is set by the VBL interrupt and cleared by
@@ -982,25 +993,28 @@ done:
 iic:
     bit     PTRIG               ; clear an old flag
 :
+    jsr     soundStep
     lda     RDVBLBAR
-    bpl     :-                 ; wait for VBL interrupt flag
-    rts
+    bpl     :-                  ; wait for VBL interrupt flag
+    jmp     soundTick           ; tail call
 
 iie:
     lda     RDVBLBAR
     bpl     iie                 ; in blank, wait for it to end
 :
+    jsr     soundStep
     lda     RDVBLBAR
     bmi     :-                  ; drawing, wait for blank to start
-    rts
+    jmp     soundTick           ; tail call
 
 iigs:
     lda     RDVBLBAR
     bmi     iigs                ; in blank, wait for it to end
 :
+    jsr     soundStep
     lda     RDVBLBAR
     bpl     :-                  ; drawing, wait for blank to start
-    rts
+    jmp     soundTick           ; tail call
 
 .endproc
 
@@ -1058,8 +1072,9 @@ rowHi:
 .assert POSE_RIGHT = (POSE_LEFT ^ 1), error, "prepareFrame swaps them with EOR #1"
 
 ;-----------------------------------------------------------------------------
-; Playing, and drawing (partly mirrored in aux)
+; Playing, sound, and drawing (partly mirrored in aux)
 ;-----------------------------------------------------------------------------
 
 .include "player.asm"
+.include "sound.asm"
 .include "draw.asm"

@@ -93,9 +93,9 @@ h2{font:700 18px "Space Grotesk",sans-serif;margin:0 0 10px}
 <script>
 {
 const B={torso:8,neck:2,headR:2,uarm:4,farm:4,thigh:5,shin:5};
-// exit: the game may switch to another move during this frame (no effect in the preview)
+// exit: the game may switch to another move during this frame. sound: played when it starts (neither affects the preview)
 const half=[
- {name:"Contact",exit:true,lean:15,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110},
+ {name:"Contact",exit:true,sound:"runstep",lean:15,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110},
  {name:"Down",lean:15,hip_y:1,air:0,n_thigh:15,n_shin:-10,f_thigh:-10,f_shin:-95,n_uarm:-20,n_farm:60,f_uarm:25,f_farm:100},
  {name:"Passing",exit:true,lean:15,hip_y:0,air:0,n_thigh:-5,n_shin:-15,f_thigh:30,f_shin:-50,n_uarm:5,n_farm:80,f_uarm:-5,f_farm:80},
  {name:"Up (airborne)",lean:15,hip_y:-1,air:2,n_thigh:-25,n_shin:-45,f_thigh:50,f_shin:0,n_uarm:30,n_farm:100,f_uarm:-30,f_farm:50}];
@@ -180,11 +180,11 @@ const anims={
   const L=p=>({...p,face:-1});
   return[
    {name:"Run",dx:-12,lean:15,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110},
-   {name:"Brake",dx:-7,lean:-15,hip_y:0,air:0,n_thigh:40,n_shin:30,f_thigh:-20,f_shin:-60,n_uarm:50,n_farm:80,f_uarm:-20,f_farm:30},
+   {name:"Brake",sound:"skid",dx:-7,lean:-15,hip_y:0,air:0,n_thigh:40,n_shin:30,f_thigh:-20,f_shin:-60,n_uarm:50,n_farm:80,f_uarm:-20,f_farm:30},
    {name:"Skid",hold:2,dx:-4,lean:-25,hip_y:1,air:0,n_thigh:50,n_shin:45,f_thigh:10,f_shin:-30,n_uarm:70,n_farm:90,f_uarm:40,f_farm:70},
    {name:"Pivot (front-on)",front:true,dx:-3,lean:0,hip_y:1,air:0,n_thigh:12,n_shin:8,f_thigh:-12,f_shin:-8,n_uarm:45,n_farm:30,f_uarm:-45,f_farm:-30},
    L({name:"Push off left",dx:-4,lean:25,hip_y:0,air:0,n_thigh:50,n_shin:-10,f_thigh:-40,f_shin:-60,n_uarm:-40,n_farm:20,f_uarm:50,f_farm:100}),
-   L({name:"Run left: contact",dx:-9,lean:15,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110}),
+   L({name:"Run left: contact",sound:"runstep",dx:-9,lean:15,hip_y:0,air:0,n_thigh:35,n_shin:10,f_thigh:-30,f_shin:-70,n_uarm:-35,n_farm:40,f_uarm:40,f_farm:110}),
    L({name:"Run left: passing",dx:-13,lean:15,hip_y:0,air:0,n_thigh:-5,n_shin:-15,f_thigh:30,f_shin:-50,n_uarm:5,n_farm:80,f_uarm:-5,f_farm:80})];})()},
  idle:{note:"Idle facing the camera: he stands still and taps his left foot, three taps then a pause. From the front the tapping foot lifts toward the camera, so the shin is drawn shorter (foreshortened) to raise the foot 2 rows.",frames:(()=>{
   // Front-on: 'near' limbs are his left (screen right), 'far' his right; positive angles point to screen right.
@@ -214,7 +214,7 @@ const anims={
   return fr;})()},
  walk:{travel:"feet",note:"Careful walk (Button 1): a short stride with one foot always on the ground and no airborne frame. Frames 4–7 mirror 0–3. With Moving on, the planted foot stays put and he covers about half the run's distance per loop.",frames:(()=>{
   const h=[
-   {name:"Contact",exit:true,lean:3,hip_y:0,air:0,n_thigh:22,n_shin:12,f_thigh:-18,f_shin:-30,n_uarm:-18,n_farm:-5,f_uarm:18,f_farm:30},
+   {name:"Contact",exit:true,sound:"step",lean:3,hip_y:0,air:0,n_thigh:22,n_shin:12,f_thigh:-18,f_shin:-30,n_uarm:-18,n_farm:-5,f_uarm:18,f_farm:30},
    {name:"Down",lean:3,hip_y:0,air:0,n_thigh:15,n_shin:0,f_thigh:-10,f_shin:-45,n_uarm:-10,n_farm:0,f_uarm:10,f_farm:25},
    {name:"Passing",exit:true,lean:3,hip_y:0,air:0,n_thigh:0,n_shin:-2,f_thigh:15,f_shin:-35,n_uarm:0,n_farm:10,f_uarm:0,f_farm:15},
    {name:"Up",lean:3,hip_y:0,air:0,n_thigh:-12,n_shin:-15,f_thigh:25,f_shin:0,n_uarm:10,n_farm:20,f_uarm:-10,f_farm:0}];
@@ -233,12 +233,12 @@ const anims={
   {name:"Fall: arms up",lean:5,hip_y:0,air:0,n_thigh:32,n_shin:-12,f_thigh:8,f_shin:-38,n_uarm:115,n_farm:140,f_uarm:-110,f_farm:-140},
   {name:"Fall: arms out",lean:8,hip_y:0,air:0,n_thigh:26,n_shin:-20,f_thigh:14,f_shin:-30,n_uarm:88,n_farm:112,f_uarm:-82,f_farm:-108}]},
  land:{note:"Landing from a short drop: the standing jump's Land, then the climb's Stand. Both poses are shared.",frames:[
-  {name:"Land",hold:2,lean:30,hip_y:0,air:0,n_thigh:65,n_shin:-15,f_thigh:55,f_shin:-25,n_uarm:60,n_farm:90,f_uarm:50,f_farm:80},
+  {name:"Land",sound:"land",hold:2,lean:30,hip_y:0,air:0,n_thigh:65,n_shin:-15,f_thigh:55,f_shin:-25,n_uarm:60,n_farm:90,f_uarm:50,f_farm:80},
   {name:"Stand",hold:2,exit:true,lean:3,hip_y:0,air:0,n_thigh:3,n_shin:0,f_thigh:-3,f_shin:-2,n_uarm:-5,n_farm:5,f_uarm:5,f_farm:10}]},
  stand:{note:"Standing still, side on: the climb's Stand pose. After a while the game goes to one of the idles.",frames:[
   {name:"Stand",hold:2,exit:true,lean:3,hip_y:0,air:0,n_thigh:3,n_shin:0,f_thigh:-3,f_shin:-2,n_uarm:-5,n_farm:5,f_uarm:5,f_farm:10}]},
  stop:{note:"Stopping from a run: the turnaround's Brake, then Stand.",frames:[
-  {name:"Brake",hold:2,dx:0,lean:-15,hip_y:0,air:0,n_thigh:40,n_shin:30,f_thigh:-20,f_shin:-60,n_uarm:50,n_farm:80,f_uarm:-20,f_farm:30},
+  {name:"Brake",sound:"skid",hold:2,dx:0,lean:-15,hip_y:0,air:0,n_thigh:40,n_shin:30,f_thigh:-20,f_shin:-60,n_uarm:50,n_farm:80,f_uarm:-20,f_farm:30},
   {name:"Stand",hold:2,exit:true,dx:3,lean:3,hip_y:0,air:0,n_thigh:3,n_shin:0,f_thigh:-3,f_shin:-2,n_uarm:-5,n_farm:5,f_uarm:5,f_farm:10}]},
  pivot:{note:"Turning round while standing or walking: the turnaround's front-on Pivot. He faces the other way when it ends.",frames:[
   {name:"Pivot (front-on)",front:true,lean:0,hip_y:1,air:0,n_thigh:12,n_shin:8,f_thigh:-12,f_shin:-8,n_uarm:45,n_farm:30,f_uarm:-45,f_farm:-30}]}

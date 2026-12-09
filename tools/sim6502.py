@@ -58,6 +58,7 @@ class Machine:
         s.button1 = 0
         s.strobe = -99999       # cycle the paddle timer was started
         s.taps = []             # cycles after that, for each read of paddle 0
+        s.speaker = []          # cycle of each toggle
         s.flips = []            # (cycle, page shown) for each page switch
 
     def r(s, a):
@@ -90,6 +91,8 @@ class Machine:
             s.page2 = a & 1
             assert not (s.st80 and s.page2), "HISCR with 80STORE on"
             s.flips.append((s.cy, s.page2))
+        elif a == 0xC030:
+            s.speaker.append(s.cy)
         elif a == 0xC062:
             return s.button1 << 7
         elif a == 0xC064:

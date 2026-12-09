@@ -23,7 +23,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import exportPoses as ep
-from sim6502 import FRAME, BadOpcode, Machine
+from sim6502 import FRAME, VISIBLE, BadOpcode, Machine
 
 ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
@@ -164,6 +164,7 @@ class Game:
         self.joystick = joystick
         self.m = Machine(program, 128 if joystick else 255)
         self.pc = 0x6000
+        self.sounds = []        # (move, step, SND_*) for each sound started
         self.skip(4)
 
     def frames(self, n):
@@ -172,6 +173,8 @@ class Game:
         for _ in range(n):
             flips = len(m.flips)
             while len(m.flips) == flips:
+                if self.pc == self.labels["playSound"]:
+                    self.sounds.append((self.move, self.get("stepIndex"), m.x))
                 self.pc = m.step(self.pc)
             if flips < 4:
                 yield set()             # still starting up
@@ -218,6 +221,9 @@ class Game:
         flips = [cycle for cycle, _ in self.m.flips[4:]]
         times = {round((b - a) / FRAME) for a, b in zip(flips, flips[1:])}
         assert times == {2}, f"game frames took {sorted(times)} sixtieths of a second"
+        early = min(cycle % FRAME for cycle in flips)
+        late = max(cycle % FRAME for cycle in flips)
+        assert VISIBLE <= early, f"flipped outside vertical blank ({early}-{late})"
 
     def check_quit(self):
         self.m.key = KEY_ESC
@@ -274,6 +280,21 @@ def test_viewer(program, labels, png):
     print(f"viewer: all {len(NAMES)} moves, and the rope drop")
 
 
+def check_sounds(game):
+    """Each step with a sound should start it, and nothing else should."""
+    for direction, run, frames in ((1, False, 60), (1, True, 60), (-1, True, 60), (0, False, 60)):
+        game.hold(direction, run)
+        game.skip(frames)
+    for name, step, sound in game.sounds:
+        assert ep.SOUNDS[sound - 1] == MOVES[name]["frames"][step].get("sound"), (name, step, sound)
+    started = {name for name, _, _ in game.sounds}
+    assert started == {"walk", "run", "turn", "stop"}, f"sounds only from {started}"
+    toggles = len(game.m.speaker)
+    assert toggles > 100
+    game.skip(40)
+    assert len(game.m.speaker) == toggles, "not silent standing still"
+
+
 # What is held, for how many game frames, and the moves that should follow
 # (> and < are the way he faces)
 RIGHT, LEFT, NOTHING = (1, False), (-1, False), (0, False)
@@ -301,6 +322,7 @@ SCRIPT = (
 
 def test_play(program, labels, png):
     for joystick in (True, False):
+        check_sounds(Game(program, labels, joystick))
         game = Game(program, labels, joystick)
         for number, (held, frames, want) in enumerate(SCRIPT):
             game.hold(*held)
@@ -328,7 +350,7 @@ def test_play(program, labels, png):
             print(f"play: paddle tapped at {min(first)}-{max(first)} "
                   f"and {min(second)}-{max(second)} of 255")
             assert 70 < min(first) and max(first) < 105 and 150 < min(second) and max(second) < 185
-    print("play: joystick and keyboard scripts")
+    print("play: joystick and keyboard scripts, and sounds")
 
 
 def main():

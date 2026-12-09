@@ -25,6 +25,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   (Tab switches to it and back: arrows = previous/next move, Space = in place / moving, F = face the other way,
   down on the rope traverse = let go).
 - `src/player.asm` is playing: joystick and keyboard, and which move comes next.
+- `src/sound.asm` is the sound effects.
 - `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
 - `disk/` has the blank ProDOS template (volume `/DHGRUNNER`) and the built `dhgrunner.dsk`. `build/` is not in git.
 
@@ -129,7 +130,8 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 - Player position: **12.4 fixed point, 2 bytes per axis** (0-4095 whole pixels covers 560 wide with room to
   spare). Getting the pixel x means shifting right 4 across two bytes, once a frame.
 - As built, the data is split so poses can be shared. **Pose** (27 bytes, stored once): joints, bounding box, dither flag.
-  **Step** (6 bytes, a list per move): pose number, dx, dy, duration, and the exit flag (bit 7 of the duration).
+  **Step** (6 bytes, a list per move): pose number, dx, dy, duration. The duration byte also has
+  the exit flag (bit 7) and a sound to start (bits 4-6), so a duration can be at most 15.
   Bit 7 of the pose number swaps the near and far limbs, which only changes which side is dithered, so the second
   half of the run and walk is free. The exporter finds exact matches itself; make poses match in the pose data.
 - Facing left (`facing` = $FF): `prepareFrame` negates each x offset with an EOR, and the + 1 goes into `anchorMod` once.
@@ -187,6 +189,17 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - Design moves to share start and end poses (wall run ends on the climb's Grab; the turnaround's front-on frame links to idle).
 - For anything else, blend two frames at runtime by averaging endpoints (an add and a shift per point).
 
+## Sound
+
+- HalfByteHero's routines: one sound at a time, played by `waitVBL` while it waits, so sound never costs a frame but
+  gets rougher as frames fill up. Each sound is pitch, slide, length and noise (added here: a random amount per delay,
+  for footsteps and skids).
+- Sounds start with a step: `"sound": "skid"` on a frame in the pose data (and the preview). To add one: a name in `SOUNDS`
+  in `exportPoses.py` and a column in the tables in `sound.asm`, in the same order. At most 7 can be started by steps;
+  code can call `playSound` with any.
+- So far: step, runstep, skid (stop and turnaround), land. The user likes these as they are: don't retune them.
+- **Add sounds along with each new sequence** (the user asked for this).
+
 ## Falling (decided)
 
 - **No dying and no fall damage.** A long drop costs time instead: he holds the roll's Impact crouch longer.
@@ -217,5 +230,4 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 1. Test room: floors, walls, boxes and pits at known positions, jumping (button 0) and the other moves,
    falls from edges, and HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s.
-2. Sound: HalfByteHero's routines, played while waiting for vertical blank.
-3. Bake endpoints from angles and bone lengths at level start.
+2. Bake endpoints from angles and bone lengths at level start.
