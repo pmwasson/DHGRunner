@@ -55,6 +55,22 @@ SOUNDS = ("step", "runstep", "skid", "land", "jump", "hand", "rope",
           "open", "slam", "dum1", "dum2", "thud")
 MAX_POSES = 85          # setPose works out pose * 3 in a byte
 
+# Names shown at the top of the move viewer, in the font (at most 20 cells)
+TITLES = {
+    "run": "RUN", "jump": "STANDING JUMP", "vault": "KONG VAULT", "slide": "SLIDE",
+    "rope": "ROPE TRAVERSE", "rjump": "RUNNING JUMP", "roll": "LANDING ROLL",
+    "wallrun": "WALL RUN", "mantle": "SHORT WALL MANTLE", "turn": "TURNAROUND",
+    "idle": "IDLE 1", "idle2": "IDLE 2", "ropeup": "ROPE CLIMB", "walk": "CAREFUL WALK",
+    "climb": "LEDGE GRAB AND CLIMB", "letgo": "LET GO", "fall": "FALL", "land": "LAND",
+    "stand": "STAND", "stop": "STOP", "pivot": "PIVOT", "rland": "RUNNING LAND",
+}
+TITLE_CELLS = 20
+
+
+def title_col(name):
+    """The cell the move's name starts in, to center it."""
+    return (TITLE_CELLS - len(TITLES[name])) // 2
+
 
 def rnd(v):
     """Round half up, like Math.round in preview.html."""
@@ -248,13 +264,22 @@ def main():
     print(f"\nMOVE_COUNT = {len(moves)}")
     for i, name in enumerate(moves):
         print(f"MOVE_{name.upper():8s}= {i}")
+    assert set(TITLES) == set(moves), set(TITLES) ^ set(moves)
+    for title in TITLES.values():
+        assert len(title) <= TITLE_CELLS and set(title) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .:!?"), title
     for label, value in (("moveLo", lambda n, a: f"<{n}Steps"),
                          ("moveHi", lambda n, a: f">{n}Steps"),
                          ("moveSteps", lambda n, a: len(a["frames"])),
-                         ("moveLoops", lambda n, a: "$80" if "stride" in a else "0")):
+                         ("moveLoops", lambda n, a: "$80" if "stride" in a else "0"),
+                         ("moveTitleLo", lambda n, a: f"<{n}Title"),
+                         ("moveTitleHi", lambda n, a: f">{n}Title"),
+                         ("moveTitleCol", lambda n, a: title_col(n))):
         print(f"{label}:")
         for name, anim in moves.items():
             print(f"    .byte   {value(name, anim)}")
+    print("; Names for the viewer")
+    for name in moves:
+        print(f'{name}Title:'.ljust(16) + f'.byte   "{TITLES[name]}",0')
 
 
 if __name__ == "__main__":

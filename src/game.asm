@@ -299,16 +299,57 @@ letGo:
 previous:
     ldx     moveIndex
     dex
-    bpl     startMove
+    bpl     newMove
     ldx     #MOVE_COUNT-1
-    bne     startMove           ; always
+    bne     newMove             ; always
 next:
     ldx     moveIndex
     inx
     cpx     #MOVE_COUNT
-    bcc     startMove
+    bcc     newMove
     ldx     #0
+newMove:
+    txa                         ; its name, on both pages
+    pha
+    lda     #DIRTY_TITLE
+    jsr     markPages
+    pla
+    tax
+    jmp     startMove           ; tail call
+.endproc
+
+;-----------------------------------------------------------------------------
+; drawTitle / redrawTitle
+;
+; Viewer: draw the move's name centered in the top row of cells, on page
+; drawPage / the same, clearing the old name first. He can't reach the top
+; row (the viewer test checks), so the saved scenery can keep the old one
+;-----------------------------------------------------------------------------
+TITLE_CELLS     = 20
+
+.proc   redrawTitle
+    lda     #0
+    sta     textCol
+    sta     textRow
+    sta     textStyle
+    lda     #TITLE_CELLS
+    jsr     clearText
     ; fall through
+.endproc
+
+.proc   drawTitle
+    ldx     moveIndex
+    lda     moveTitleCol,x
+    sta     textCol
+    lda     #0
+    sta     textRow
+    sta     textStyle
+    lda     moveTitleLo,x
+    pha
+    lda     moveTitleHi,x
+    tax
+    pla
+    jmp     drawText            ; tail call
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -1175,4 +1216,6 @@ rowHi:
 .include "rope.asm"
 .include "ledge.asm"
 .include "course.asm"
+.include "font.asm"
+.include "fontData.asm"
 .include "draw.asm"

@@ -54,6 +54,9 @@ def assemble():
     poses = subprocess.run([sys.executable, "-B", ROOT / "tools/exportPoses.py"],
                            check=True, capture_output=True).stdout
     (BUILD / "poseData.asm").write_bytes(poses)
+    font = subprocess.run([sys.executable, "-B", ROOT / "tools/font.py", "--asm"],
+                          check=True, capture_output=True).stdout
+    (BUILD / "fontData.asm").write_bytes(font)
     subprocess.run(["cl65", "-g", "--asm-include-dir", "../src", "--asm-include-dir", ".",
                     "-t", "apple2", "-u", "__EXEHDR__", "../src/game.asm", "apple2.lib",
                     "-o", "test.apple2", "-C", "../src/start6000.cfg", "-Ln", "test.lbl"],
@@ -182,6 +185,55 @@ def test_draw(program, labels):
     print(f"  all moves: average {total // count}, worst {worst[0]} ({worst[1]})")
 
 
+def test_font(program, labels, png):
+    """Text in every style at both sizes, against font.py's draw()."""
+    import font
+    m = Machine(program)
+    m.io(0xC000, True)                  # CLR80COL
+    m.call(labels["copyToAux"])
+    styles = {"normal": 0, "thin": 0x40, "dotted": 0x20, "thin dotted": 0x60}
+    chars = "".join(c for c in font.GLYPHS if c != " ")
+    cases = []                          # (text, col, row, double)
+    for i in range(0, len(chars), 20):
+        cases.append((chars[i:i + 20], 0, i // 20 * 2 + 1, False))
+    for i in range(0, len(chars), 10):
+        cases.append((chars[i:i + 10], 0, i // 10 % 4, True))
+    cases.append(("HI 9", 16, 7, False))            # the bottom right cell
+    count = cycles = 0
+    for page in (1, 2):
+        for name, style in styles.items():
+            for text, col, row, double in cases:
+                m.main[0x2000:0x6000] = m.aux[0x2000:0x6000] = bytes(0x4000)
+                m.main[labels["drawPage"]] = 0x20 * (page - 1)
+                m.main[labels["textCol"]] = col
+                m.main[labels["textRow"]] = row
+                m.main[labels["textStyle"]] = style | (0x80 if double else 0)
+                string = 0x0900                 # (free memory)
+                m.main[string:string + len(text) + 1] = text.encode() + b"\0"
+                m.a, m.x = string & 0xFF, string >> 8
+                cycles += m.call(labels["drawText"])
+                count += len(text)
+                where = f"{text!r} {name}{' double' if double else ''} page {page}"
+                assert m.rd == m.wr == 0, f"{where}: didn't return in main"
+                got = m.pixels(page)
+                want = {p for p in font.draw(text, col, row, double, thin=style & 0x40,
+                                             dots=2 if style & 0x20 else 0)
+                        if p[0] < 560 and p[1] < 192}
+                if got != want and png:
+                    save_png(png / "font failed.png", got, 560, 192)
+                assert got == want, f"{where}: {len(got - want)} extra, {len(want - got)} missing"
+                other = slice(0x2000 * (3 - page), 0x2000 * (4 - page))
+                assert not any(m.main[other]) and not any(m.aux[other]), f"{where}: other page"
+                if png and page == 1 and col == 0 and row == (2 if double else 1):
+                    save_png(png / f"font {name}{' double' if double else ''}.png", got, 560, 192)
+                # clearText takes it all away again
+                m.main[labels["textCol"]] = col
+                m.a = len(text)
+                m.call(labels["clearText"])
+                assert not m.pixels(page), f"{where}: clearText left pixels"
+    print(f"font: {count} characters match, about {cycles // count} cycles each")
+
+
 # ---------------------------------------------------------------------------
 # The whole program
 # ---------------------------------------------------------------------------
@@ -196,6 +248,8 @@ class Game:
         self.pc = 0x6000
         self.sounds = []        # (move, step, SND_*) for each sound started
         self.skip_wait = True   # False to run every cycle of waitVBL
+        self.slow = set()       # flips that may come late (see press)
+        self.title = None       # the viewer's move name, as last shown
         if flat:
             table = labels["floors"]
             room = table + VIEWER_FLOORS * FLOOR_SIZE + 1
@@ -281,7 +335,15 @@ class Game:
             floors = self.floor_pixels()
             assert floors <= lit, f"a floor line was damaged during {self.move}: {sorted(floors - lit)[:6]} at {self.x},{self.y}"
             body = lit - floors
-            if self.get("playing"):
+            if not self.get("playing"):
+                # The viewer: the top row of cells is the name of a move (this
+                # one or the last, until both pages have it), and he never
+                # gets up there
+                title = frozenset(p for p in body if p[1] < TITLE_ROWS)
+                assert title in title_pixels().values(), f"not a move's name during {self.move}"
+                self.title = title
+                body -= title
+            else:
                 body -= CHANGING
                 if not body:            # all of him is in the doorway
                     yield body
@@ -295,9 +357,13 @@ class Game:
         for _ in self.frames(n):
             pass
 
-    def press(self, key):
+    def press(self, key, slow=False):
+        """slow: the game frames this takes may be slow (redrawing text)."""
+        start = len(self.m.flips)
         self.m.key = key
         self.skip(3)
+        if slow:
+            self.slow |= set(range(start, len(self.m.flips) + 1))
 
     def get(self, label):
         return self.m.main[self.labels[label]]
@@ -331,7 +397,8 @@ class Game:
 
     def check_speed(self):
         flips = [cycle for cycle, _ in self.m.flips[4:]]
-        times = {round((b - a) / FRAME) for a, b in zip(flips, flips[1:])}
+        times = {round((b - a) / FRAME) for i, (a, b) in enumerate(zip(flips, flips[1:]))
+                 if i + 5 not in self.slow}
         assert times == {2}, f"game frames took {sorted(times)} sixtieths of a second"
         early = min(cycle % FRAME for cycle in flips)
         late = max(cycle % FRAME for cycle in flips)
@@ -356,7 +423,7 @@ def test_viewer(program, labels, png):
         if mode == "moving":
             game.press(KEY_SPACE)
         for i, name in enumerate(NAMES):
-            assert game.move == name
+            assert game.move == name, (game.move, name, mode)
             left = mode == "moving left"
             if (game.get("facing") == 0xFF) != left:
                 game.press(KEY_F)
@@ -366,12 +433,17 @@ def test_viewer(program, labels, png):
                 steps.add(game.get("stepIndex"))
                 xs.append(game.x)
             assert len(steps) == len(MOVES[name]["frames"]), f"{name}: only showed {steps}"
+            assert game.title == title_pixels()[name], f"{name}: its name isn't at the top"
             if loops and MOVES[name]["travel"] != "up":
                 crossed = max(xs) - min(xs) > 400
                 assert crossed == (mode != "in place"), f"{name} {mode}: x {min(xs)}-{max(xs)}"
-            game.press(KEY_RIGHT)
+            game.press(KEY_RIGHT, slow=True)
+    game.press(KEY_LEFT, slow=True)
+    assert game.move == NAMES[-1]
+    game.skip(2)
+    assert game.title == title_pixels()[NAMES[-1]], "previous move: the wrong name"
     while game.move != "rope":
-        game.press(KEY_RIGHT)
+        game.press(KEY_RIGHT, slow=True)
     for wait in (5, 9, 14, 20, 27):     # let go at different points
         game.skip(wait)
         game.m.key = KEY_DOWN
@@ -391,6 +463,18 @@ def test_viewer(program, labels, png):
     game.check_speed()
     game.check_quit()
     print(f"viewer: all {len(NAMES)} moves, and the rope drop")
+
+
+TITLE_ROWS = 24                         # the viewer's top row of cells
+
+
+def title_pixels(cache={}):
+    """The pixels of each move's name in the viewer."""
+    if not cache:
+        import font
+        for name in NAMES:
+            cache[name] = frozenset(font.draw(ep.TITLES[name], ep.title_col(name), 0))
+    return cache
 
 
 def check_sounds(game):
@@ -1429,17 +1513,19 @@ def test_course(program, labels, png):
 
 def main():
     parser = argparse.ArgumentParser(description="Test the game in a simulated Apple IIe")
-    parser.add_argument("tests", nargs="*", metavar="draw viewer play room course")
+    parser.add_argument("tests", nargs="*", metavar="draw font viewer play room course")
     parser.add_argument("--png", type=Path, help="folder to save pictures in")
     args = parser.parse_args()
-    if set(args.tests) - {"draw", "viewer", "play", "room", "course"}:
-        parser.error("the tests are draw, viewer, play, room and course")
+    if set(args.tests) - {"draw", "font", "viewer", "play", "room", "course"}:
+        parser.error("the tests are draw, font, viewer, play, room and course")
     if args.png:
         args.png.mkdir(parents=True, exist_ok=True)
     program, labels = assemble()
     print(f"assembled: {len(program)} bytes")
     if not args.tests or "draw" in args.tests:
         test_draw(program, labels)
+    if not args.tests or "font" in args.tests:
+        test_font(program, labels, args.png)
     if not args.tests or "viewer" in args.tests:
         test_viewer(program, labels, args.png)
     if not args.tests or "play" in args.tests:

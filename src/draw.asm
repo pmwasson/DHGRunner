@@ -535,6 +535,26 @@ steepDitherLeft:
 .endproc
 
 ;-----------------------------------------------------------------------------
+; plotPixel
+;
+; OR A into byte Y of the row at screenPtr, in aux if plotBank has bit 7 set.
+; For font.asm: called from main, it switches to aux and back here, where the
+; code is the same in both banks
+;-----------------------------------------------------------------------------
+.proc   plotPixel
+    bit     plotBank
+    bpl     :+
+    sta     RAMRDON
+    sta     RAMWRTON            ; now in the aux copy
+:
+    ora     (screenPtr),y
+    sta     (screenPtr),y
+    sta     RAMRDOFF
+    sta     RAMWRTOFF           ; back in main
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
 ; Tables that are the same in both banks
 ;-----------------------------------------------------------------------------
 

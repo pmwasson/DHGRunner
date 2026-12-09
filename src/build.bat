@@ -6,6 +6,7 @@ cd ..\build
 :: Export animation frames
 ::---------------------------------------------------------------------------
 python3 ..\tools\exportPoses.py > poseData.asm  || exit
+python3 ..\tools\font.py --asm > fontData.asm   || exit
 
 ::---------------------------------------------------------------------------
 :: Compile code

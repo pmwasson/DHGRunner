@@ -32,6 +32,7 @@ BAR_SPEED       = BAR_COLUMNS*7*256/(COURSE_TIME*30)
 ; pageDirty bits
 DIRTY_PLATE     = %00000001
 DIRTY_EXIT      = %00000010
+DIRTY_TITLE     = %00000100     ; the viewer's move name (game.asm)
 
 .segment "CODE"
 
@@ -240,7 +241,14 @@ done:
 :
     pla
     lsr                         ; DIRTY_EXIT
-    bcs     drawExit            ; tail call
+    pha
+    bcc     :+
+    jsr     drawExit
+:
+    pla
+    lsr                         ; DIRTY_TITLE
+    bcc     done
+    jmp     redrawTitle         ; tail call
 done:
     rts
 .endproc

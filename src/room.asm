@@ -108,11 +108,14 @@ FLOOR_SIZE      = 14
     sta     RAMWRTOFF
 
     bit     playing
-    bpl     :+
+    bpl     viewer
     jsr     drawRopes
     jsr     drawExit
     jsr     drawPlate
-:
+    jmp     drawFloors
+viewer:
+    jsr     drawTitle
+drawFloors:
     ldx     firstFloor
 floorLoop:
     ldy     floors+FLOOR_ROWNUM,x

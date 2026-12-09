@@ -45,7 +45,7 @@ This exports the animation data, assembles the game, builds `disk/dhgrunner.dsk`
 
 ```
 python3 tools/testRunner.py            # everything
-python3 tools/testRunner.py course     # or just draw, viewer, play, room or course
+python3 tools/testRunner.py course     # or just draw, font, viewer, play, room or course
 python3 tools/testRunner.py --png DIR  # also save pictures of the screen
 ```
 
@@ -63,10 +63,12 @@ counts for every pose, scripted and random play in the room, and a full run thro
 | `src/ledge.asm` | Grabbing and climbing walls |
 | `src/course.asm` | Start plate, timer bar, exit |
 | `src/sound.asm` | Sound effects and tunes |
+| `src/font.asm` | Line-drawn font for titles and menus, normal or double size |
 | `src/draw.asm` | Line and head drawing, copied into both main and aux memory |
 | `tools/poses.json` | The animation: bone lengths and joint angles for 22 moves |
 | `tools/preview.html` | Interactive animation preview (open in a browser) |
 | `tools/exportPoses.py` | Turns the poses into assembly data |
+| `tools/font.py` | The font's glyphs: exports them, and draws pictures of them |
 | `tools/testRunner.py` | Tests in a simulated IIe |
 | `disk/` | ProDOS template and the built disk image |
 

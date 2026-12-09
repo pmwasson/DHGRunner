@@ -19,18 +19,22 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `tools/testRunner.py` assembles the game and tests it in a simulated IIe (`tools/sim6502.py`): drawing against a
-  reference, cycle counts, every move, scripted play, the room (with random play, walls and ledges), and the course (a scripted run through it). No disk image or emulator needed.
+  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls and ledges), and the course (a scripted run through it). No disk image or emulator needed.
   The whole run takes about 6 minutes (room about 3.5, draw, viewer and play under a minute each). The simulator runs about 5 times
   faster than a real IIe, and skips the wait for the vertical blank when no sound is playing (`vblWaitIIe`), which doubles that. Run it after changing code
-  or poses (`python3 tools/testRunner.py`, or just `draw`, `viewer`, `play`, `room` or `course`; `--png DIR` saves pictures).
+  or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room` or `course`; `--png DIR` saves pictures).
 - `src/game.asm` is the main program: main loop, animation, position and drawing set up, and the move viewer
   (Tab switches to it and back: arrows = previous/next move, Space = in place / moving, F = face the other way,
-  down on the rope traverse = let go).
+  down on the rope traverse = let go). The move's name is at the top (`TITLES` in `exportPoses.py`); changing move redraws
+  it on both pages (`DIRTY_TITLE`), a pause of a few frames. He never reaches the top row of cells there (the test checks),
+  so the saved scenery can keep the old name.
 - `src/player.asm` is playing: joystick and keyboard, and which move comes next.
 - `src/sound.asm` is the sound effects.
 - `src/rope.asm` is hanging ropes: grabbing, climbing, sliding and leaping off.
 - `src/ledge.asm` is ledges (the top corners of walls): grabbing, hanging, letting go, climbing up, and the wall run.
 - `src/course.asm` is the course: the start plate, the timer bar and the exit.
+- `src/font.asm` is the font for titles, menus and the controls screen (see Font). Its glyphs are in `tools/font.py`, which writes
+  `build/fontData.asm` (`--asm`) and pictures (`--png`, `--styles`).
 - `src/room.asm` is the test room: the list of floors, boxes and walls, drawing them, landing, edges and collisions.
 - `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
 - `disk/` has the blank ProDOS template (volume `/DHGRUNNER`) and the built `dhgrunner.dsk`. `build/` is not in git.
@@ -304,6 +308,23 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   him. He can't reach the top rows, so the bar is only drawn on the pages (`drawBar`, in the second half of the frame).
 - Sounds that must be heard (open, slam, the countdown, the jingle) use `playImportant` or `playTune`, which steps' sounds can't cut off.
 - The floor list is nearly full (17 entries with a byte index): a proper level format should lift that.
+
+## Font
+
+- Line drawn, for screens that don't move (titles, menus, the controls). Cells are **28 pixels by 24 rows** (20 x 8 on the
+  screen), or at **double size** 56 by 48 (10 x 4), from the same data with every coordinate shifted left once more.
+- Glyphs are polylines on an 11 x 16 grid (x 2 pixels a unit, so units are about square; y 1 row). One byte a point
+  (y * 16 + x), $0F lifts the pen, $FF ends. A-Z, 0-9, `. : ! ?`, `^ _ < >` for the arrows, and `[` `]` for joystick
+  buttons 0 and 1 (a ring with a small 0 or 1: the user's idea), so text is plain strings. 46 glyphs.
+- Style (the user's choices): as few lines as still read clearly, squared off. A is 3 lines, C is 3 (not 2). B, D, 0, S
+  and I are kept apart from 8, O, O, 5 and 1 on purpose.
+- Pens: normal 2 pixels by 1 row (4 by 2 doubled, so double size looks the same, only bigger), `FONT_THIN` 1 pixel, and
+  `FONT_DOTS` every other pixel along each line. Any combination; **thin dotted is for menu items that can't be chosen**.
+- `drawText` (string at A/X, `textCol`, `textRow`, `textStyle`, or the `DrawText` macro), `drawChar`, `clearText`. It ORs
+  onto page `drawPage`. The pen is one OR of a mask per row (`spanFirst`, `spanSpill` for what runs into the next byte),
+  and aux bytes go through `plotPixel` in the mirrored code. About 15,000 cycles a character (41,000 doubled): draw on
+  the hidden page and flip.
+- `testRunner.py font` checks every glyph in every style at both sizes against `font.py`'s `draw()`, pixel for pixel.
 
 ## Game structure (the course idea means fixed screens, like option 1)
 
