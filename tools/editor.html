@@ -129,6 +129,16 @@ const MAX_BARS = 8;
 // The highest floor a jump lands on: 16 rows up (the top of the jump is 16 1/2)
 const JUMP_ROWS = (() => { let v = -PHYS.jumpSpeed, y = 0, top = 0; while (v < 0) { v += PHYS.gravity; y += v; top = Math.min(top, y); } return Math.floor(-top / 16); })();
 
+// Game rooms leave the font's bottom row of cells free for a line of text
+// (exportLevels.py: LINE_ROW, lowest_row, needs_line)
+const LINE_ROW = 168, MAX_NAME = 17, MAX_COURSE_ROOMS = 12, MAX_TIME = 99;
+const needsLine = r => ["tutorial", "standard", "expert"].includes(r.course) || r.name === "TITLE";
+function lowestRow(r) {
+  return Math.max(r.start[1], ...(r.floors || []).map(f => f[0]), ...(r.boxes || []).map(b => b[0]),
+    ...(r.walls || []).map(w => w[1]), ...(r.ropes || []).map(p => p[2]), ...(r.bars || []).map(b => b[0] + 1),
+    ...["plate", "exit"].filter(k => r[k]).map(k => r[k][0]));
+}
+
 function check(room) {
   const out = [], f = room.floors || [], b = room.boxes || [], w = room.walls || [], r = room.ropes || [];
   const inCols = c => c >= 0 && c < COLUMNS, inRows = v => v > 0 && v < ROWS;
@@ -171,8 +181,11 @@ function check(room) {
   if (!!room.plate !== !!room.exit || !!room.plate !== ("time" in room)) out.push("a course room needs a plate, an exit and a time");
   if (room.course !== undefined && !COURSES.includes(room.course)) out.push(`course ${room.course}: not one of ${COURSES.join(", ")}`);
   if ("time" in room && Math.floor(COLUMNS * 7 * 256 / (room.time * FRAMES)) >= 7 * 256) out.push("time: too short for the bar");
-  const size = 13 + 4 * (f.length + b.length + r.length) + 5 * w.length + 3 * bars.length + 1;
+  const size = 14 + 4 * (f.length + b.length + r.length) + 5 * w.length + 3 * bars.length + 1;
   if (size > 256) out.push(`${size} bytes, more than loadRoom can read (256)`);
+  if (needsLine(room) && lowestRow(room) > LINE_ROW) out.push(`row ${lowestRow(room)}: nothing can go below row ${LINE_ROW} (the bottom line is for text)`);
+  if (needsLine(room) && (room.time || 0) > MAX_TIME) out.push(`time: at most ${MAX_TIME} seconds`);
+  if (needsLine(room) && room.name !== "TITLE" && room.name.length > MAX_NAME) out.push(`name: at most ${MAX_NAME} characters (it's shown on the bottom line)`);
   return out;
 }
 
@@ -186,6 +199,10 @@ function checkAll(data) {
   const title = data.rooms.find(r => r.name === "TITLE");
   if (!title || title.course) out.push("there must be a room called TITLE, not in a course (the title screen)");
   if (data.play && !names.includes(data.play)) out.push(`play: no room called ${data.play}`);
+  for (const c of COURSES) {
+    const n = data.rooms.filter(r => r.course === c).length;
+    if (n > MAX_COURSE_ROOMS) out.push(`course ${c}: more than ${MAX_COURSE_ROOMS} rooms`);
+  }
   return out;
 }
 
@@ -258,6 +275,11 @@ function mrect(x0, y0, x1, y1, color, fill) {   // in screen pixels and rows, in
 
 function drawMarks(r) {
   marks.clearRect(0, 0, 1120, 768);
+  if (needsLine(r)) {     // kept free for a line of text
+    marks.fillStyle = "rgba(255,200,80,.10)"; marks.fillRect(0, (LINE_ROW + 1) * SY, 1120, 768);
+    marks.fillStyle = "rgba(255,200,80,.6)"; marks.font = "12px sans-serif";
+    marks.fillText("the bottom line of text: nothing below row " + LINE_ROW, 8, (LINE_ROW + 1) * SY + 26);
+  }
   if (grid) {
     marks.fillStyle = "rgba(120,140,160,.16)";
     for (let c = 0; c <= COLUMNS; c++) marks.fillRect(c * 7 * SX, 0, 1, 768);

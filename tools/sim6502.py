@@ -32,7 +32,7 @@ op("bit","24:zp:3 2c:abs:4")
 for m, b in (("asl",0),("rol",0x20),("lsr",0x40),("ror",0x60),("dec",0xC0),("inc",0xE0)):
     op(m, f"{b+6:x}:zp:5 {b+0x16:x}:zpx:6 {b+0xe:x}:abs:6 {b+0x1e:x}:abx:7" + (f" {b+0xa:x}:acc:2" if b < 0xC0 else ""))
 for c, m in ((0x10,"bpl"),(0x30,"bmi"),(0x50,"bvc"),(0x70,"bvs"),(0x90,"bcc"),(0xB0,"bcs"),(0xD0,"bne"),(0xF0,"beq")): T[c]=(m,"rel",2,False)
-for c, m, cy in ((0xAA,"tax",2),(0xA8,"tay",2),(0x8A,"txa",2),(0x98,"tya",2),(0xE8,"inx",2),(0xC8,"iny",2),(0xCA,"dex",2),(0x88,"dey",2),(0x18,"clc",2),(0x38,"sec",2),(0x78,"sei",2),(0x48,"pha",3),(0x68,"pla",4),(0x60,"rts",6),(0xEA,"nop",2)): T[c]=(m,"imp",cy,False)
+for c, m, cy in ((0xAA,"tax",2),(0xA8,"tay",2),(0x8A,"txa",2),(0x98,"tya",2),(0xE8,"inx",2),(0xC8,"iny",2),(0xCA,"dex",2),(0x88,"dey",2),(0x18,"clc",2),(0x38,"sec",2),(0x78,"sei",2),(0x48,"pha",3),(0x68,"pla",4),(0x60,"rts",6),(0xEA,"nop",2),(0x9A,"txs",2),(0xBA,"tsx",2)): T[c]=(m,"imp",cy,False)
 T[0x20]=("jsr","abs",6,False); T[0x4C]=("jmp","abs",3,False)
 
 
@@ -170,6 +170,8 @@ class Machine:
         elif m=="tax": s.x=s.nz(s.a)
         elif m=="tay": s.y=s.nz(s.a)
         elif m=="txa": s.a=s.nz(s.x)
+        elif m=="txs": s.sp=s.x
+        elif m=="tsx": s.x=s.nz(s.sp)
         elif m=="tya": s.a=s.nz(s.y)
         elif m=="inx": s.x=s.nz(s.x+1)
         elif m=="iny": s.y=s.nz(s.y+1)

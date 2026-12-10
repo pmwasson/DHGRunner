@@ -554,6 +554,20 @@ steepDitherLeft:
     rts
 .endproc
 
+; The same, but EOR A in (menu.asm's frame: drawing it again takes it away)
+.proc   xorPixel
+    bit     plotBank
+    bpl     :+
+    sta     RAMRDON
+    sta     RAMWRTON            ; now in the aux copy
+:
+    eor     (screenPtr),y
+    sta     (screenPtr),y
+    sta     RAMRDOFF
+    sta     RAMWRTOFF           ; back in main
+    rts
+.endproc
+
 ;-----------------------------------------------------------------------------
 ; Tables that are the same in both banks
 ;-----------------------------------------------------------------------------

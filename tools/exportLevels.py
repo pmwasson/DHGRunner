@@ -11,11 +11,18 @@ A room is a header, then its elements, then 0:
     .byte   exit row, column        row 0: none
     .word   time limit              game frames (30 a second)
     .word   bar speed               1/256 pixels the bar loses a game frame
+    .byte   flags                   bit 7: nothing below row LINE_ROW (the bottom
+                                    line of text is free)
     .byte   ROOM_BOX, row, first, last          the row it stands on
     .byte   ROOM_FLOOR, row, first, last
     .byte   ROOM_WALL, top, base, first, last
     .byte   ROOM_ROPE, column, top, bottom
     .byte   ROOM_BAR, row, column               a lache bar (bar.asm)
+
+In tutorial, standard and expert rooms (and the title), nothing goes below row
+LINE_ROW, so the bottom row of font cells is free for a line of text (the
+room's name in a course, PRESS ESC TO END in practice). roomNameLo/Hi point at
+each room's name.
 
 Rooms belong to a course ("course": test, tutorial, standard or expert; the
 viewer's has none), played in the order they're in the file. courseLo/Hi
@@ -41,6 +48,11 @@ COLUMNS = 80
 BAR_PIXELS = COLUMNS * 7
 EXIT_COLUMNS = 3        # course.asm
 FRAMES = 30             # game frames a second
+LINE_ROW = 168          # the lowest row a game room uses: the font's bottom row of
+                        # cells (from 168) has its glyphs from row 172
+MAX_COURSE_ROOMS = 12   # the room selection and results screens show 12
+MAX_NAME = 17           # a course shows "12 NAME" on the bottom line (20 cells)
+MAX_TIME = 99           # seconds: the results show "12 99.97*" in 10 cells
 COURSES = ("test", "tutorial", "standard", "expert")    # in levels.json order. test is
                                                         # for development, not the game
 
@@ -128,8 +140,30 @@ def check(room):
         fail("a course room needs a plate, an exit and a time")
     if room.get("course", "test") not in COURSES:
         fail(f"course {room['course']!r}: not one of {', '.join(COURSES)}")
+    if needs_line(room) and lowest_row(room) > LINE_ROW:
+        fail(f"row {lowest_row(room)}: nothing can go below row {LINE_ROW} (the bottom line is for text)")
+    if needs_line(room) and room.get("time", 0) > MAX_TIME:
+        fail(f"time: at most {MAX_TIME} seconds")
+    if needs_line(room) and room["name"] != "TITLE" and len(room["name"]) > MAX_NAME:
+        fail(f"name: at most {MAX_NAME} characters (it's shown on the bottom line)")
     if "time" in room and bar_speed(room["time"]) >= 7 * 256:
         fail("time: too short for the bar (it loses at most a column a game frame)")
+
+
+def lowest_row(room):
+    """The lowest row anything in the room uses."""
+    rows = [row for row, _, _ in room.get("floors", [])]
+    rows += [base for base, _, _ in room.get("boxes", [])]
+    rows += [base for _, base, _, _ in room.get("walls", [])]
+    rows += [bottom for _, _, bottom in room.get("ropes", [])]
+    rows += [row + 1 for row, _ in room.get("bars", [])]
+    rows += [room[k][0] for k in ("plate", "exit") if k in room]
+    return max(rows + [room["start"][1]])
+
+
+def needs_line(room):
+    """Rooms that must leave the bottom line of text free: the game's."""
+    return room.get("course") in ("tutorial", "standard", "expert") or room["name"] == "TITLE"
 
 
 def bar_speed(seconds):
@@ -145,6 +179,7 @@ def encode(room):
     out = word(x * 16) + [row, 0 if face > 0 else 0xFF]
     out += list(room.get("plate", (0, 0))) + list(room.get("exit", (0, 0)))
     out += word(seconds * FRAMES) + word(bar_speed(seconds) if seconds else 0)
+    out.append(0x80 if lowest_row(room) <= LINE_ROW else 0)
     for kind, key in ((ROOM_BOX, "boxes"), (ROOM_FLOOR, "floors"), (ROOM_WALL, "walls"),
                       (ROOM_ROPE, "ropes"), (ROOM_BAR, "bars")):
         for item in room.get(key, []):
@@ -187,11 +222,24 @@ def asm(data):
     lines += [f"    .byte   >{course}Rooms" for course in COURSES]
     for course in COURSES:
         rooms_in = [str(i) for i, room in enumerate(rooms) if room.get("course") == course]
+        if len(rooms_in) > MAX_COURSE_ROOMS:
+            raise ValueError(f"course {course}: more than {MAX_COURSE_ROOMS} rooms")
         lines.append(f"{course}Rooms:".ljust(16) + ".byte   " + ",".join(rooms_in + ["$FF"]))
     lines.append("")
     for half, op in (("roomLo", "<"), ("roomHi", ">")):
         lines.append(f"{half}:")
         lines += [f"    .byte   {op}{label(i)}" for i in range(len(rooms))]
+    for half, op in (("roomNameLo", "<"), ("roomNameHi", ">")):
+        lines.append(f"{half}:")
+        lines += [f"    .byte   {op}{label(i)}Name" for i in range(len(rooms))]
+    for i, room in enumerate(rooms):
+        lines.append(f"{label(i)}Name:".ljust(16) + f'.byte   "{room["name"]}",0')
+    lines.append("")
+    for half, op in (("courseNameLo", "<"), ("courseNameHi", ">")):
+        lines.append(f"{half}:")
+        lines += [f"    .byte   {op}{course}Name" for course in COURSES]
+    for course in COURSES:
+        lines.append(f"{course}Name:".ljust(16) + f'.byte   "{course.upper()}",0')
     for i, room in enumerate(rooms):
         data = encode(room)
         lines.append(f"\n{label(i)}:".ljust(17) + f"; {room['name']}")

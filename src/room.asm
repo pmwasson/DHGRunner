@@ -94,6 +94,7 @@ ROOM_BAR        = 5
     sta     pageBar
     sta     pageBar+1
     sta     drawPage
+    jsr     newPages            ; the bottom line starts again (line.asm)
     jsr     drawScene
     jsr     saveBackground
     lda     #$20
@@ -859,6 +860,7 @@ exitRow:        .byte   0               ; 0: none
 exitCol:        .byte   0
 timeFrames:     .word   0               ; game frames
 barSpeed:       .word   0               ; 1/256 pixels a game frame
+roomFlags:      .byte   0               ; bit 7: the bottom line of text is free
 ROOM_HEADER_SIZE = * - roomHeader
 
 roomIndex:      .byte   0               ; loadRoom: the room in use

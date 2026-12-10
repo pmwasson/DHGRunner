@@ -22,10 +22,11 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `tools/testRunner.py` assembles the game and tests it in a simulated IIe (`tools/sim6502.py`): drawing against a
-  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), reach (the jumps and the lache against the editor's model), and the title screen (its demo twice). No disk image or emulator needed.
-  The whole run takes about 8 minutes (room about 3.5, title about 1.5, draw, viewer and play under a minute each). The simulator runs about 5 times
+  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), reach (the jumps and the lache against the editor's model), the title screen (its demo twice), and the menus (every screen pixel for pixel, a course, practice). No disk image or emulator needed.
+  The whole run takes about 9 minutes (room about 3.5, title about 1.5, draw, viewer, play and menu under a minute each). The simulator runs about 5 times
   faster than a real IIe, and skips the wait for the vertical blank when no sound is playing (`vblWaitIIe`), which doubles that. Run it after changing code
-  or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room`, `course`, `reach` or `title`; `--png DIR` saves pictures).
+  or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room`, `course`, `reach`, `title` or `menu`; `--png DIR` saves pictures).
+  The screens in `menu.asm` don't flip pages, so their tests use `screen()` (run until one waits for input) instead of game frames.
 - `src/game.asm` is the main program: main loop, animation, position and drawing set up, and the move viewer
   (Tab switches to it and back: arrows = previous/next move, Space = in place / moving, F = face the other way,
   down on the rope traverse = let go). The move's name is at the top (`TITLES` in `exportPoses.py`); changing move redraws
@@ -38,6 +39,9 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 - `src/bar.asm` is bars (the lache): drawing them, catching one, the swing and the three releases.
 - `src/course.asm` is the course: the start plate, the timer bar and the exit.
 - `src/title.asm` is the title screen and its demo (see Title screen).
+- `src/menu.asm` is the screens that don't move: the menu, the room selection (thumbnails), a course's results, the controls.
+- `src/play.asm` is playing a course or practicing a room, and the times (see Menus and courses).
+- `src/line.asm` is the bottom line of text: the title's PRESS line, a course room's name, PRESS ESC TO END.
 - `src/font.asm` is the font for titles, menus and the controls screen (see Font). Its glyphs are in `tools/font.py`, which writes
   `build/fontData.asm` (`--asm`) and pictures (`--png`, `--styles`).
 - `src/room.asm` is rooms: unpacking one (`loadRoom`), drawing it, landing, edges and collisions.
@@ -57,6 +61,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 - $0800-$1FFF free in both banks, except main $0800-$0A47: the room in use (`loadRoom`'s arrays, ropes and bars).
   $2000-$5FFF DHGR pages 1 and 2 (both banks).
 - $6000-$BAFF main: the program, starting with the `MIRROR` segment (`draw.asm`, whose first instruction is `jmp main`).
+  It's about 19,500 bytes (to $AC40 or so), so about 3.7K is left.
 - Aux: `copyToAux` copies `MIRROR` to the same addresses, $6000 up. It must end below $8000 (the linker checks).
   $8000-$BFFF is a clean copy of the scenery: main's half of the screen, then aux's. The rest is free.
 - Zero page is shared by both banks (ALTZP is never touched), so it carries all data between the two copies.
@@ -382,7 +387,8 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   screen), or at **double size** 56 by 48 (10 x 4), from the same data with every coordinate shifted left once more.
 - Glyphs are polylines on an 11 x 16 grid (x 2 pixels a unit, so units are about square; y 1 row). One byte a point
   (y * 16 + x), $0F lifts the pen, $FF ends. A-Z, 0-9, `. : ! ?`, `^ _ < >` for the arrows, and `[` `]` for joystick
-  buttons 0 and 1 (a ring with a small 0 or 1: the user's idea), so text is plain strings. 46 glyphs.
+  buttons 0 and 1 (a ring with a small 0 or 1: the user's idea), so text is plain strings, and `*` for a best time (three
+  crossing lines, half height). 47 glyphs.
 - Style (the user's choices): as few lines as still read clearly, squared off. A is 3 lines, C is 3 (not 2). B, D, 0, S
   and I are kept apart from 8, O, O, 5 and 1 on purpose.
 - Pens: normal 2 pixels by 1 row (4 by 2 doubled, so double size looks the same, only bigger), `FONT_THIN` 1 pixel, and
@@ -415,13 +421,11 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 - In it **D.H.G.** (thin pen) over **RUNNER**, both double size (the user's choice of periods and a thinner D.H.G.:
   "D.H.G.RUNNER" is 12 characters and only 10 fit at double size, and D.H.G. lines up over RUNNER exactly).
   `drawScene` draws them (`drawTitleScreen`) into the scenery, so he passes in front of them.
-- He starts in **Idle 1** under the R. After 10 s **PRESS [ TO START** types itself out on the bottom row, a letter every
-  4 game frames with a click (`DIRTY_PRESS`: one letter per page per game frame, which makes that game frame slow; he
-  never gets below the box, so the saved scenery doesn't need it).
-- **The joystick doesn't move him** (the user's choice). Either button or **any key** plays (the user's choice), apart
-  from Esc (quits) and Tab (the move viewer). Only a fresh press of a button counts (`titleButtons`), so one still held
-  from the game (walking when Esc was pressed) doesn't start it again; and one still held when the game starts isn't a jump.
-  **Esc in the game or the viewer comes back to the title.**
+- He starts in **Idle 1** under the R. After 10 s **PRESS [ TO START** types itself out on the bottom line (`line.asm`).
+- **The joystick doesn't move him** (the user's choice). Either button or **any key** goes to the menu (the user's choice),
+  apart from Esc (quits) and Tab (the move viewer). Only a fresh press of a button counts (`freshButton`, `buttonsHeld`), so
+  one still held from the game (walking when Esc was pressed) doesn't start it again; and one still held when a room starts
+  isn't a jump. **Esc in the viewer, or in the game on its own (the tests, Tab back from the viewer), comes back to the title.**
 - **The demo** (always on screen, so nothing appears or vanishes: the user's idea): after 20 s, and 15 s after each one
   ends, `demoScript` plays the real game with a list of (game frames, inputs) in place of the joystick, plus `DEMO_CHEER`
   and `DEMO_WATCH`. Run right (the side stops him), cheer, back left to the rope, climb it, leap at the corner (up let go
@@ -430,6 +434,45 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   Every part that follows a random idle ends somewhere fixed (a wall, a rope, a corner, the screen side), so it doesn't
   drift as it loops; only the last run is timed, from a fixed spot. `testRunner.py title` plays it twice and checks each
   stop. After changing the room or the moves it uses, run that test.
+
+## Menus and courses (built: the user's design)
+
+- **Everything is unlocked** (it's a time trial, so players pick what they like). Each screen has its own loop and never
+  returns: it starts something and goes back to the main loop with the stack thrown away (`restartLoop`), so they never
+  nest. They draw on page 1 where it can be seen, so text and thumbnails appear one at a time.
+- **Esc goes back a step:** a course room -> the menu, practice -> the room selection -> the menu -> the title -> quit.
+  The results and the controls go back to the menu on any key or button. Up/down/left/right (arrows or joystick, which
+  repeats while held), and a button, Return or Space to choose. The joystick is read by timing both paddles together
+  (`readStick`), as the ROM's PREAD can only do one.
+- **The menu:** **D.H.G.RUNNER** at normal size at the top (the user's choice, no space), then TUTORIAL, STANDARD, EXPERT,
+  PRACTICE, CONTROLS, and TEST in a development build (the default; `-D RELEASE` leaves out the test course). Thin dotted
+  for what can't be chosen (a course without rooms, so far tutorial and expert); the cursor skips those. A `>` cursor.
+- **A course** plays its rooms in order (at most 12). Each starts with **its number and name typed on the bottom line**. At
+  the exit: the jingle and the cheer, then `NEXT_DELAY` (1 s) after the cheer, the next room; **a button press, Space or
+  Return goes on at once** (the user's idea). Time running out is as everywhere (Space or the plate to start over).
+- **The results** after the last room: each room's time in seconds and hundredths (two columns of 6, or one in the middle),
+  a **`*` on a new best time**, and **TOTAL** as minutes, seconds and hundredths, with a `*` if it's the course's best.
+  Times are kept in game frames (1/30 s) and shown in hundredths (the user's choice) through a 30-byte table
+  (`hundredths`: 00, 03, 07, 10 ... 97), so they're exact to the frame. A room's time is the
+  timer's run only, from the last press of the plate to the exit (the user's rule), so retries don't count.
+- **Practice** (from the room selection) stays in the room after the exit. The first time, **PRESS ESC TO END** types out on
+  the bottom line; stepping on the plate again takes it away, and it doesn't come back until the room is chosen again.
+- **The room selection:** `<COURSE>` at the top, the chosen room's best time at the top right (`*15.13`: BEST 15.13 ran into
+  the course's name), its number and
+  name at the bottom, and a 4 x 3 grid of thumbnails: each room at **1/5 size** (112 x 38, so a frame fits round it in its
+  140 x 48 tile), drawn from `loadRoom`'s arrays with thin lines (floors, boxes and walls, ropes, bars, the exit). The
+  frame is drawn with EOR (`xorPixel`), so drawing it again takes it away. Left and right go past the ends into the next
+  course with rooms (tutorial, standard, expert, then test in a development build).
+- **Best times** (each room's, and each course's total) are kept in memory: a course run, practice and the test room all
+  count. **Saving them to disk comes later** (the user's choice), as does the tick on the time bar.
+- **The bottom line** (`line.asm`): game rooms keep **nothing below row 168** (`LINE_ROW`), so the font's bottom row of cells
+  is free for a line of text (the user's rule; the exporter and editor check it, and the editor shades that strip). The
+  test room is exempt (development only) and never shows a line; the header's flags byte says which rooms keep it free. A
+  line types itself out, centered, a letter every 4 game frames with a click. Letters are slow, so each page catches up one
+  a game frame (`DIRTY_LINE`), which makes those game frames slow. He never gets down there, so letters are only on the
+  pages: `setUpScene` draws them again (`newPages`), and `DIRTY_CLEAR` clears the rows from 170 down.
+- Room names are at most 17 characters ("12 " and the name fill the line) and game rooms' times at most 99 s (so a results
+  line, "12 99.97*", fits in its 10 cells).
 
 ## Full game (planned: the user's design)
 
@@ -442,12 +485,8 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   (a factor per course, to tune). A scripted run of each room in `testRunner.py`, like `course` (15.1 s now), can measure
   the reference and check the room can be finished in time.
 - **Best times:** the time bar has a tick mark at the best time for that room (standard and expert). Best times are saved
-  to disk (a small ProDOS file), so they last between games.
-- **Main menu:** play a full course (tutorial, standard or expert), or practice a single room, then pick it from every
-  room in the game (all three courses). Text in the font; thin dotted for anything that can't be chosen.
-- **Room selection:** rooms drawn small, as thumbnails. The level data is rows and 7-pixel columns, and only the
-  full-size drawing needs the byte alignment, so a thumbnail scales them (1/4: 140 x 48) and draws each floor, box and
-  wall as a line with the font's line routine (any pixel). A few hundred pixels a room, so about 0.1 s each.
+  to disk (a small ProDOS file), so they last between games. (Kept in memory so far: see Menus and courses.)
+- **Main menu and room selection:** built (see Menus and courses).
 - **Level editor (decided):** a browser page like `preview.html`, for making the game's rooms (development only, not for
   players to make their own). It writes the level data, and the tests read the same file.
   **Started:** `tools/editor.html`. The room is drawn as the game draws it (DHR mono at the true pixel shape) with a
@@ -467,11 +506,15 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   boxes, floors, walls, ropes and bars. `exportLevels.py` checks the rules (columns and rows in range, boxes 2 columns, floors at
   least 2, walls taller than boxes, no floor across a wall's side, the bottom floor right across, start on a floor, at most 32 floors and
   8 ropes and 8 bars (from row 34), a course room has a plate, exit and time, the bar loses under a column a game frame, under 256 bytes) and
-  writes each room compact: a 13-byte header (start x 12.4, row, facing; plate; exit; time in game frames; bar speed),
-  then 3 to 5 bytes an element (boxes, floors, walls, ropes, bars in that order), then 0. The test room is 78 bytes.
+  writes each room compact: a 14-byte header (start x 12.4, row, facing; plate; exit; time in game frames; bar speed;
+  flags, bit 7 = the bottom line is free), then 3 to 5 bytes an element (boxes, floors, walls, ropes, bars in that order),
+  then 0. The test room is 79 bytes. Game rooms (tutorial, standard, expert, and the title) also keep nothing below row 168,
+  names of at most 17 characters, and times of at most 99 s; a course has at most 12 rooms. `roomNameLo/Hi` and
+  `courseNameLo/Hi` point at the names.
   `loadRoom` unpacks one into main $0800 up: **parallel arrays** for floors, boxes and walls (`floorRow`, `floorTopLo`,
   ... indexed by X, stepped with `inx`, ending with a row of 0; this lifted the old 18-entry limit), and rope records.
-  The viewer's two lines are a room too (`ROOM_VIEWER`), loaded by Tab, and so is the title screen (`ROOM_TITLE`); `playRoom` is the room to play: `ROOM_PLAY`, from `"play"` in `levels.json` (the test room), until there are menus.
+  The viewer's two lines are a room too (`ROOM_VIEWER`), loaded by Tab, and so is the title screen (`ROOM_TITLE`). `playRoom` is
+  the room being played; it starts as `ROOM_PLAY` (`"play"` in `levels.json`), which the tests start straight into.
   Room names are capitals, digits and spaces (they'll be shown in the font), all different; the viewer's is first.
   Each room has a course (test, tutorial, standard, expert; the viewer's none), in file order: `courseLo/Hi` point at
   each course's room numbers, ending with $FF. The test course has the test room.
@@ -481,5 +524,6 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 ## Next steps
 
 1. HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s, and a room with bars.
-2. The full game (above): the level format, editor and title screen are built; next the menus and room selection, then
-   pits that restart and tutorial text, then reference times and best times.
+2. The full game (above): the level format, editor, title screen, menus, room selection, courses and practice are built;
+   next pits that restart and tutorial text, then reference times, and best times saved to disk with the tick on the
+   time bar.

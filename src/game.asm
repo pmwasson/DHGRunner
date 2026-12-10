@@ -110,6 +110,7 @@ loop:
     jsr     paddleTap           ; about 2/3
 
     jsr     readKeys
+    jsr     lineFrame           ; the bottom line's typing
     bit     onTitle
     bpl     notTitle
     jsr     titleFrame
@@ -119,6 +120,7 @@ notTitle:
     bit     playing
     bpl     :+
     jsr     updateCourse
+    jsr     courseFrame         ; on to the next room of a course
 :
     jsr     waitVBL
 
@@ -139,6 +141,18 @@ showPage1:
     sta     drawPage
     jmp     loop
 
+.endproc
+
+;-----------------------------------------------------------------------------
+; restartLoop
+;
+; Back to the main loop from anywhere (the screens, the next room of a
+; course), throwing away the stack
+;-----------------------------------------------------------------------------
+.proc   restartLoop
+    ldx     #$ff
+    txs
+    jmp     main::loop
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -227,11 +241,11 @@ message:
     cmp     #KEY_TAB
     beq     switchMode
     bit     onTitle
-    jmi     startGame           ; any other key
+    jmi     menuScreen          ; any other key
     bit     playing
     bpl     viewer
     cmp     #KEY_SPACE
-    jeq     startPlaying
+    jeq     restartRoom         ; (play.asm)
 
     ; Playing: arrows. The keyboard only reports the last key pressed, so
     ; keyDir is kept while any key is still held
@@ -258,14 +272,24 @@ noKey:
 :
     rts
 
-escape:
+escape:                         ; back a step
     bit     onTitle
     jmi     quit
+    bit     playing
+    bpl     :+                  ; the viewer: the title
+    lda     playMode
+    cmp     #MODE_COURSE
+    jeq     menuScreen
+    cmp     #MODE_PRACTICE
+    jeq     roomScreen
+:
     jmp     startTitle
 
 switchMode:
+    jsr     resetLine
     lda     #0
     sta     onTitle
+    sta     playMode            ; (MODE_FREE: coming back plays playRoom)
     lda     playing
     eor     #$80
     sta     playing
@@ -1255,4 +1279,7 @@ rowHi:
 .include "font.asm"
 .include "fontData.asm"
 .include "levelData.asm"
+.include "line.asm"
+.include "play.asm"
+.include "menu.asm"
 .include "draw.asm"

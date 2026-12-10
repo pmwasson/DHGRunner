@@ -15,7 +15,12 @@ Boot `disk/dhgrunner.dsk` on an Apple IIe (enhanced), IIc or IIgs, or in an emul
 `RUNNER.SYSTEM`, which loads the game.
 
 It opens on the title screen, where he waits in the box under the name and, given time, shows off a few moves on his
-own. Press either joystick button or any key to play (Esc quits, Tab opens the move viewer).
+own. Press either joystick button or any key for the menu (Esc quits, Tab opens the move viewer).
+
+From the menu, play a whole course (tutorial, standard or expert) for the best total time, or practice any single room,
+picked from thumbnails of every room. Everything is open from the start. At the end of a course you get each room's
+time and the total, with a `*` on new best times (kept until you quit, for now). In practice he stays in the room after
+the exit, so you can go again. The controls screen sums up the controls. Esc goes back a step.
 
 | Joystick | Keyboard | Action |
 |---|---|---|
@@ -23,9 +28,9 @@ own. Press either joystick button or any key to play (Esc quits, Tab opens the m
 | Button 1 held | Closed-apple held | Walk carefully (stops at edges) |
 | Button 0 | Open-apple | Jump: standing jump, running jump, vault a box ahead, mantle a low wall, or run up a wall |
 | Up / down | Up / down arrows | Grab a rope or ledge, climb up, slide down a rope, lower yourself over an edge |
-| | Space | Back to the start of the course |
+| | Space | Back to the start of the room (after a course room's exit: on to the next) |
 | | Tab | Move viewer (arrows pick a move, Space = in place / moving, F = flip) |
-| | Esc | Back to the title screen (Esc there quits) |
+| | Esc | Back a step: to the menu, or the room selection from practice (Esc on the title quits) |
 
 On a rope, left or right turns him to face the other way, and jump lets go (or leaps off with a direction held).
 Facing a low wall (10 to 26 rows), up or jump mantles it: hands on top, knee up, and he's standing on it.
@@ -52,7 +57,7 @@ This exports the animation data, assembles the game, builds `disk/dhgrunner.dsk`
 
 ```
 python3 tools/testRunner.py            # everything
-python3 tools/testRunner.py course     # or just draw, font, viewer, play, room, course, reach or title
+python3 tools/testRunner.py course     # or just draw, font, viewer, play, room, course, reach, title or menu
 python3 tools/testRunner.py --png DIR  # also save pictures of the screen
 ```
 
@@ -71,6 +76,9 @@ counts for every pose, scripted and random play in the room, and a full run thro
 | `src/bar.asm` | Bars: catching one, swinging through and letting go (the lache) |
 | `src/course.asm` | Start plate, timer bar, exit |
 | `src/title.asm` | The title screen and its demo |
+| `src/menu.asm` | The menu, room selection, results and controls screens |
+| `src/play.asm` | Playing a course or practicing a room, and the times |
+| `src/line.asm` | The line of text along the bottom |
 | `src/sound.asm` | Sound effects and tunes |
 | `src/font.asm` | Line-drawn font for titles and menus, normal or double size |
 | `src/draw.asm` | Line and head drawing, copied into both main and aux memory |

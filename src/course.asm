@@ -26,7 +26,8 @@ BAR_ROWS        = 3             ; (drawn by barColumn)
 DIRTY_PLATE     = %00000001
 DIRTY_EXIT      = %00000010
 DIRTY_TITLE     = %00000100     ; the viewer's move name (game.asm)
-DIRTY_PRESS     = %00001000     ; the title screen's PRESS [ TO START
+DIRTY_CLEAR     = %00001000     ; clear the bottom line (line.asm), then
+DIRTY_LINE      = %00010000     ; draw its next letter
 
 .segment "CODE"
 
@@ -140,6 +141,7 @@ feetRow:
     lda     #$80
     sta     timerOn
     jsr     setExit
+    jsr     plateStarted        ; (play.asm)
     ldx     #SND_OPEN
     jmp     playImportant       ; tail call
 plateDone:
@@ -168,6 +170,7 @@ plateDone:
     sta     timerOn
     lda     #$80                ; cheer when he can (player.asm)
     sta     cheerPending
+    jsr     reachedExit         ; the time (play.asm)
     lda     #TUNE_WIN
     jmp     playTune            ; tail call
 notThere:
@@ -294,14 +297,20 @@ done:
     jsr     redrawTitle
 :
     pla
-    lsr                         ; DIRTY_PRESS
+    lsr                         ; DIRTY_CLEAR
+    pha
+    bcc     :+
+    jsr     clearLineRow
+:
+    pla
+    lsr                         ; DIRTY_LINE
     bcc     done
     ldx     #0
     lda     drawPage
     beq     :+
     inx
 :
-    jmp     drawPress           ; tail call
+    jmp     drawLineLetter      ; tail call
 done:
     rts
 .endproc

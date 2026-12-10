@@ -7,6 +7,14 @@
 ; Grab ca65 defines to start with and then add missing ones
 .include "apple2.inc"
 
+; A development build (the default) has the test course in the menu and the
+; room selection. Assembling with -D RELEASE leaves it out
+.ifdef RELEASE
+DEVELOPMENT     = 0
+.else
+DEVELOPMENT     = 1
+.endif
+
 ; Zero page
 ;---------------------------------------------------------
 ; Zero page is the same memory for both banks (ALTZP is never touched), so
@@ -104,6 +112,7 @@ KEY_DOWN        = $8A       ; CTRL_J
 KEY_UP          = $8B       ; CTRL_K
 KEY_RIGHT       = $95       ; CTRL_U
 KEY_ESC         = $9B
+KEY_RETURN      = $8D
 KEY_SPACE       = $A0
 KEY_F           = $C6
 KEY_F_LOWER     = $E6
