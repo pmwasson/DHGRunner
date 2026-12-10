@@ -12,7 +12,7 @@
 ; DEMO_AGAIN after that.
 ;
 ; The joystick doesn't move him. Either button or any key goes on to the menu
-; (menu.asm), apart from Esc (quit) and Tab (the move viewer)
+; (menu.asm), apart from Esc (quit)
 ;-----------------------------------------------------------------------------
 
 PRESS_DELAY     = 10*30         ; game frames before "PRESS [ TO START"

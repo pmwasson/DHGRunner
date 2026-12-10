@@ -37,10 +37,11 @@ REPEAT_NEXT     = 8             ; and between repeats
 
 ; The menu
 MENU_COL        = 6             ; cells
-MENU_ROW        = 2
+MENU_ROW        = 8-MENU_ITEMS  ; the items end on the bottom row
 CURSOR_COL      = 4
 ACTION_PRACTICE = $80           ; menuAction: these, or a course
 ACTION_CONTROLS = $81
+ACTION_QUIT     = $82
 
 ; The room selection: a 4 x 3 grid of tiles 140 x 48 below the top row of
 ; cells, each with a thumbnail at 1/5 size (112 x 38 at most) in the middle
@@ -151,7 +152,11 @@ select:
     bne     :+
     jmp     roomScreen
 :
+    cmp     #ACTION_CONTROLS
+    bne     :+
     jmp     controlsScreen
+:
+    jmp     quit                ; back to ProDOS
 
 ; The cursor at menuCursor (and textCol, textRow there)
 drawCursor:
@@ -232,23 +237,24 @@ yes:
 
 nameText:       .byte   "D.H.G.RUNNER",0
 itemLo:
-    .byte   <tutorialName, <standardName, <expertName, <practiceText, <controlsText
+    .byte   <tutorialName, <standardName, <expertName, <practiceText, <controlsText, <quitText
 .if DEVELOPMENT
     .byte   <testName
 .endif
 itemHi:
-    .byte   >tutorialName, >standardName, >expertName, >practiceText, >controlsText
+    .byte   >tutorialName, >standardName, >expertName, >practiceText, >controlsText, >quitText
 .if DEVELOPMENT
     .byte   >testName
 .endif
 menuAction:
-    .byte   COURSE_TUTORIAL, COURSE_STANDARD, COURSE_EXPERT, ACTION_PRACTICE, ACTION_CONTROLS
+    .byte   COURSE_TUTORIAL, COURSE_STANDARD, COURSE_EXPERT, ACTION_PRACTICE, ACTION_CONTROLS, ACTION_QUIT
 .if DEVELOPMENT
     .byte   COURSE_TEST                 ; development only
 .endif
 MENU_ITEMS      = * - menuAction
 practiceText:   .byte   "PRACTICE",0
 controlsText:   .byte   "CONTROLS",0
+quitText:       .byte   "QUIT",0
 
 ; The courses the room selection goes through, in order
 practiceCourses:

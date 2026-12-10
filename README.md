@@ -15,12 +15,12 @@ Boot `disk/dhgrunner.dsk` on an Apple IIe (enhanced), IIc or IIgs, or in an emul
 `RUNNER.SYSTEM`, which loads the game.
 
 It opens on the title screen, where he waits in the box under the name and, given time, shows off a few moves on his
-own. Press either joystick button or any key for the menu (Esc quits, Tab opens the move viewer).
+own. Press either joystick button or any key for the menu (Esc quits).
 
 From the menu, play a whole course (tutorial, standard or expert) for the best total time, or practice any single room,
 picked from thumbnails of every room. Everything is open from the start. At the end of a course you get each room's
 time and the total, with a `*` on new best times (kept until you quit, for now). In practice he stays in the room after
-the exit, so you can go again. The controls screen sums up the controls. Esc goes back a step, and so does button 1
+the exit, so you can go again. The controls screen sums up the controls, and QUIT goes back to ProDOS. Esc goes back a step, and so does button 1
 (closed-apple) on the menus.
 
 | Joystick | Keyboard | Action |
@@ -30,7 +30,7 @@ the exit, so you can go again. The controls screen sums up the controls. Esc goe
 | Button 0 | Open-apple | Jump: standing jump, running jump, vault a box ahead, mantle a low wall, or run up a wall |
 | Up / down | Up / down arrows | Grab a rope or ledge, climb up, slide down a rope, lower yourself over an edge |
 | | Space | Back to the start of the room (after a course room's exit: on to the next) |
-| | Tab | Move viewer (arrows pick a move, Space = in place / moving, F = flip) |
+| | Tab | Development builds, in the test room: move viewer (arrows pick a move, Space = in place / moving, F = flip) |
 | | Esc | Back a step: to the menu, or the room selection from practice (Esc on the title quits) |
 
 On a rope, left or right turns him to face the other way, and jump lets go (or leaps off with a direction held).

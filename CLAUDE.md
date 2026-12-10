@@ -28,7 +28,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room`, `course`, `reach`, `title` or `menu`; `--png DIR` saves pictures).
   The screens in `menu.asm` don't flip pages, so their tests use `screen()` (run until one waits for input) instead of game frames.
 - `src/game.asm` is the main program: main loop, animation, position and drawing set up, and the move viewer
-  (Tab switches to it and back: arrows = previous/next move, Space = in place / moving, F = face the other way,
+  (development builds only: Tab in the test room switches to it and back, the user's choice, as the tests use it; arrows = previous/next move, Space = in place / moving, F = face the other way,
   down on the rope traverse = let go). The move's name is at the top (`TITLES` in `exportPoses.py`); changing move redraws
   it on both pages (`DIRTY_TITLE`), a pause of a few frames. He never reaches the top row of cells there (the test checks),
   so the saved scenery can keep the old name.
@@ -423,7 +423,7 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   `drawScene` draws them (`drawTitleScreen`) into the scenery, so he passes in front of them.
 - He starts in **Idle 1** under the R. After 10 s **PRESS [ TO START** types itself out on the bottom line (`line.asm`).
 - **The joystick doesn't move him** (the user's choice). Either button or **any key** goes to the menu (the user's choice),
-  apart from Esc (quits) and Tab (the move viewer). Only a fresh press of a button counts (`freshButton`, `buttonsHeld`), so
+  apart from Esc (quits). Only a fresh press of a button counts (`freshButton`, `buttonsHeld`), so
   one still held from the game (walking when Esc was pressed) doesn't start it again; and one still held when a room starts
   isn't a jump. **Esc in the viewer, or in the game on its own (the tests, Tab back from the viewer), comes back to the title.**
 - **The demo** (always on screen, so nothing appears or vanishes: the user's idea): after 20 s, and 15 s after each one
@@ -447,7 +447,8 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   let go first (`freshButtons` takes their state then), but one pressed while it draws counts. The joystick is read by timing both paddles together
   (`readStick`), as the ROM's PREAD can only do one.
 - **The menu:** **D.H.G.RUNNER** at normal size at the top (the user's choice, no space), then TUTORIAL, STANDARD, EXPERT,
-  PRACTICE, CONTROLS, and TEST in a development build (the default; `-D RELEASE` leaves out the test course). Thin dotted
+  PRACTICE, CONTROLS, QUIT (back to ProDOS at once, the user's idea), and TEST in a development build (the default;
+  `-D RELEASE` leaves out the test course). The items end on the bottom row, so with TEST they start a row higher. Thin dotted
   for what can't be chosen (a course without rooms, so far tutorial and expert); the cursor skips those. A `>` cursor.
 - **A course** plays its rooms in order (at most 12). Each starts with **its number and name typed on the bottom line**. At
   the exit: the jingle and the cheer, then `NEXT_DELAY` (1 s) after the cheer, the next room; **a button press, Space or

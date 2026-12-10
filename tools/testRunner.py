@@ -1929,7 +1929,8 @@ def test_lache(program, labels, text, phys):
 def test_title(program, labels, png):
     """The title screen: the name in the box, PRESS [ TO START typed out after
     10 seconds, the joystick doing nothing, the demo (twice, as it loops), and
-    starting the game with a button or a key, or the viewer with Tab."""
+    going to the menu with a button or any key (Tab too: the viewer is only
+    from the test room)."""
     import font
     title = ROOMS[[room["name"] for room in ROOMS].index("TITLE")]
     home = (title["start"][0], title["start"][1] - 1)
@@ -1998,21 +1999,18 @@ def test_title(program, labels, png):
     if png:
         save_png(png / "title.png", game.m.pixels(1 + game.m.page2), 560, 192, 2, 4)
 
-    # Starting (the menu): a button, any key, Tab for the viewer
+    # Starting (the menu): a button, or any key
     game = TitleGame(program, labels)
     game.skip(30)
     game.m.button0 = 1
     game.screen()
     assert not game.get("onTitle") and game.m.pixels(1) == menu_pixels(1), "a button didn't go to the menu"
     game.m.button0 = 0
-    for key in (0xC1, KEY_SPACE, KEY_LEFT):
+    for key in (0xC1, KEY_SPACE, KEY_LEFT, KEY_TAB):
         game = TitleGame(program, labels)
         game.skip(10)
         game.screen(key)
         assert not game.get("onTitle") and game.m.pixels(1) == menu_pixels(1), hex(key)
-    game = TitleGame(program, labels)
-    game.press(KEY_TAB)
-    assert not game.get("onTitle") and not game.get("playing")
     game = TitleGame(program, labels)
     game.check_quit()
     # Esc in the game with a button held (walking): the title waits for it to
@@ -2028,10 +2026,11 @@ def test_title(program, labels, png):
     game.m.button1 = 1
     game.screen()
     assert not game.get("onTitle"), "button 1 didn't go to the menu"
-    print("title: a button or a key goes to the menu, Tab is the viewer, Esc quits, and Esc in the game comes back")
+    print("title: a button or a key goes to the menu, Esc quits, and Esc in the game comes back")
 
 
-MENU_ITEMS = ("TUTORIAL", "STANDARD", "EXPERT", "PRACTICE", "CONTROLS", "TEST")     # menu.asm
+MENU_ITEMS = ("TUTORIAL", "STANDARD", "EXPERT", "PRACTICE", "CONTROLS", "QUIT", "TEST")     # menu.asm
+MENU_ROW = 8 - len(MENU_ITEMS)
 PRACTICE_COURSES = ("tutorial", "standard", "expert", "test")
 KEY_RETURN = 0x8D
 
@@ -2044,10 +2043,10 @@ def menu_pixels(cursor):
     """The menu with the cursor on item cursor."""
     import font
     enabled = [has_rooms("tutorial"), has_rooms("standard"), has_rooms("expert"),
-               any(map(has_rooms, PRACTICE_COURSES)), True, has_rooms("test")]
-    out = font.draw("D.H.G.RUNNER", 4, 0) | font.draw(">", 4, 2 + cursor)
+               any(map(has_rooms, PRACTICE_COURSES)), True, True, has_rooms("test")]
+    out = font.draw("D.H.G.RUNNER", 4, 0) | font.draw(">", 4, MENU_ROW + cursor)
     for i, (item, ok) in enumerate(zip(MENU_ITEMS, enabled)):
-        out |= font.draw(item, 6, 2 + i, thin=not ok, dots=0 if ok else 2)
+        out |= font.draw(item, 6, MENU_ROW + i, thin=not ok, dots=0 if ok else 2)
     return out
 
 
@@ -2149,8 +2148,8 @@ def test_menu(program, labels, png):
     game.skip(10)
     game.screen(0xC1)
     assert game.m.pixels(1) == menu_pixels(1), "the menu"
-    for key, cursor in ((KEY_DOWN, 3), (KEY_DOWN, 4), (KEY_DOWN, 5), (KEY_DOWN, 5), (KEY_UP, 4), (KEY_UP, 3),
-                        (KEY_UP, 1), (KEY_UP, 1)):
+    for key, cursor in ((KEY_DOWN, 3), (KEY_DOWN, 4), (KEY_DOWN, 5), (KEY_DOWN, 6), (KEY_DOWN, 6), (KEY_UP, 5),
+                        (KEY_UP, 4), (KEY_UP, 3), (KEY_UP, 1), (KEY_UP, 1)):
         game.screen(key)
         assert game.get("menuCursor") == cursor and game.m.pixels(1) == menu_pixels(cursor), \
             f"cursor {game.get('menuCursor')}, not {cursor}"
@@ -2200,9 +2199,13 @@ def test_menu(program, labels, png):
     assert game.m.pixels(1) == results_screen("standard", [t], [False], False), "the results (no records)"
     game.screen(KEY_ESC)
 
-    # Esc in a course: the menu
+    # Esc in a course: the menu. Tab there does nothing (the viewer is only
+    # from the test room)
     game.leave_screen(KEY_RETURN)
     game.skip(5)
+    game.press(KEY_TAB)
+    game.skip(5)
+    assert game.get("playing") and game.get("roomIndex") == level, "Tab opened the viewer outside the test room"
     game.screen(KEY_ESC)
     assert game.m.pixels(1) == menu_pixels(1), "Esc in a course didn't go to the menu"
     print(f"menu: the items, a course twice ({seconds(t)} s, then skipped ahead), the line and the results")
@@ -2270,6 +2273,7 @@ def test_menu(program, labels, png):
     # The test course (a development build): no line, as its room doesn't leave it free
     for _ in range(4):
         game.screen(KEY_DOWN)
+    assert game.get("menuCursor") == 6
     game.leave_screen(KEY_RETURN)
     assert game.get("roomIndex") == TEST_ROOM and game.get("playMode") == 1
     game.skip(60)
@@ -2277,6 +2281,7 @@ def test_menu(program, labels, png):
     game.screen(KEY_ESC)
 
     # The controls, and back
+    game.screen(KEY_UP)
     game.screen(KEY_UP)
     game.screen(KEY_RETURN)
     want = set()
@@ -2298,7 +2303,19 @@ def test_menu(program, labels, png):
     game.run_until(lambda: game.get("onTitle"))
     game.skip(10)
     assert game.get("onTitle"), "Esc in the menu didn't go to the title"
-    print("menu: the room selection through the courses, practice and its line, the test course, the controls")
+
+    # QUIT: back to ProDOS (its MLI at $BF00 isn't in the simulator)
+    game.screen(KEY_SPACE)
+    game.screen(KEY_DOWN)
+    assert game.get("menuCursor") == 5
+    game.m.key = KEY_RETURN
+    try:
+        game.run_until(lambda: False, 3_000_000)
+    except BadOpcode as error:
+        assert "at bf00" in str(error), error
+    else:
+        raise AssertionError("QUIT didn't quit")
+    print("menu: the room selection through the courses, practice and its line, the test course, the controls, QUIT")
 
 
 def main():

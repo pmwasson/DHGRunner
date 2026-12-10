@@ -3,8 +3,10 @@
 ;-----------------------------------------------------------------------------
 ; DHGR Runner
 ;
-; The title screen first (title.asm): either button or any key plays. Esc
-; goes back to it, and from it quits to ProDOS. Tab switches between
+; The title screen first (title.asm): either button or any key goes to the
+; menu (menu.asm). Esc goes back a step, and from the title quits to ProDOS.
+; In a development build, Tab in the test room switches to the move viewer
+; and back.
 ;
 ; Playing (player.asm)
 ;   Left / right    run (joystick or arrow keys)
@@ -238,12 +240,12 @@ message:
     bit     KBDSTRB
     cmp     #KEY_ESC
     beq     escape
-    cmp     #KEY_TAB
-    beq     switchMode
     bit     onTitle
     jmi     menuScreen          ; any other key
+    cmp     #KEY_TAB
+    beq     tab
     bit     playing
-    bpl     viewer
+    jpl     viewer
     cmp     #KEY_SPACE
     jeq     restartRoom         ; (play.asm)
 
@@ -259,7 +261,7 @@ message:
     cmp     #KEY_UP
     beq     :+
     cmp     #KEY_DOWN
-    bne     done
+    jne     done
     ldx     #INPUT_DOWN
 :
     stx     keyDir
@@ -270,6 +272,16 @@ noKey:
     lda     #0
     sta     keyDir
 :
+    rts
+
+tab:                            ; the move viewer: a development build, from
+.if ::DEVELOPMENT               ; the test room only (and back)
+    bit     playing
+    bpl     switchMode
+    lda     roomIndex
+    cmp     #ROOM_TEST_ROOM
+    beq     switchMode
+.endif
     rts
 
 escape:                         ; back a step
