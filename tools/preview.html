@@ -64,6 +64,7 @@ h2{font:700 18px "Space Grotesk",sans-serif;margin:0 0 10px}
           <button data-a="turn">Turn around</button>
           <button data-a="idle">Idle 1</button>
           <button data-a="idle2">Idle 2</button>
+          <button data-a="cheer">Cheer</button>
           <button data-a="ropeup">Rope climb</button>
           <button data-a="letgo">Let go</button>
           <button data-a="fall">Fall</button>
@@ -203,6 +204,13 @@ const anims={
    {...S,name:"Check watch",hold:6,n_uarm:28,n_farm:-90,neckK:0.1},
    {...S,name:"Glance up",hold:2,n_uarm:28,n_farm:-90},
    {...S,name:"Lower arm",n_uarm:35,n_farm:-30}];})()},
+ cheer:{note:"Cheering at the exit, facing the camera: elbows out with his fists by his ears, then pumping them up over his head and back down three times, bouncing on his toes, then lowering his arms. The win jingle plays with it.",frames:(()=>{
+  const S={front:true,hip_y:0,air:0,lean:0,n_thigh:10,n_shin:5,f_thigh:-10,f_shin:-5,n_uarm:20,n_farm:14,f_uarm:-20,f_farm:-14};
+  const arms=(u,f)=>({n_uarm:u,n_farm:f,f_uarm:-u,f_farm:-f}),legs=(t,s)=>({n_thigh:t,n_shin:s,f_thigh:-t,f_shin:-s});
+  const down={...S,...legs(16,4),...arms(80,155),name:"Fists down",hold:2};
+  const up={...S,...legs(8,5),...arms(140,170),air:1,name:"Fists up",hold:2};
+  return[{...S,name:"Stand",hold:2},{...down,name:"Elbows out"},up,down,up,down,up,{...down,hold:3},
+   {...S,...legs(12,6),...arms(45,30),name:"Lower arms"},{...S,name:"Stand",hold:2}];})()},
  ropeup:{H:60,noGround:true,vrope:22,travel:"up",baseY:10,note:"Climbing straight up a hanging rope, hand over hand, knees clamping the rope on each reach and legs pushing on each pull. With Moving on, each gripping hand stays fixed on the rope and he climbs up the screen; In place loops on the spot.",frames:(()=>{
   // Arms reach forward so they stand clear of the rope and head: straight arm 150/160 puts the hand high,
   // folded arm 30/160 puts it level with the shoulder; both hands land the same distance in front (on the rope).

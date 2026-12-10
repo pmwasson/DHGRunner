@@ -66,7 +66,7 @@ counts for every pose, scripted and random play in the room, and a full run thro
 | `src/sound.asm` | Sound effects and tunes |
 | `src/font.asm` | Line-drawn font for titles and menus, normal or double size |
 | `src/draw.asm` | Line and head drawing, copied into both main and aux memory |
-| `tools/poses.json` | The animation: bone lengths and joint angles for 22 moves |
+| `tools/poses.json` | The animation: bone lengths and joint angles for 23 moves |
 | `tools/preview.html` | Interactive animation preview (open in a browser) |
 | `tools/exportPoses.py` | Turns the poses into assembly data |
 | `tools/levels.json` | The rooms: floors, boxes, walls, ropes, plate, exit, start and time |

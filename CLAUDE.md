@@ -13,7 +13,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 - `tools/levels.json` is the source of truth for rooms (the viewer's and the test room so far), and `tools/exportLevels.py`
   checks them and writes `build/levelData.asm` (see Level format).
 - `tools/poses.json` is the source of truth for animation: bone lengths and every frame's joint angles
-  and placement for all 22 moves (107 frames).
+  and placement for all 23 moves (117 frames).
 - `tools/skeleton.py` is reference forward kinematics in Python. It reads `poses.json` and gives joint
   positions, matching the preview exactly (checked to 1e-14 on every frame). Start the exporter from it.
 - `tools/preview.html` is the interactive preview (open in a browser): plays every move in DHR mono at
@@ -98,7 +98,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 - `dx`: sideways offset for one-shot moves that cross an obstacle.
 - `hold`: how many ticks to show the frame (2 or 3 on crouches, hangs, apexes).
 
-## Moves (22 animations, 107 frames, 69 different poses)
+## Moves (23 animations, 117 frames, 72 different poses)
 
 | Key | Move | Frames | Notes |
 |---|---|---|---|
@@ -124,6 +124,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 | stop | Stop | 2 | From a run: the turnaround's Brake, then Stand |
 | pivot | Pivot | 1 | Turning round from a stand or walk: the turnaround's front-on frame. `facing` flips when it ends |
 | rland | Running land | 1 | Running jump's Land, then straight into the run's Down with the front foot staying put |
+| cheer | Cheer | 10 | At the exit, front-on: elbows out, fists pumped up over his head and down 3 times (the user's idea), bouncing; starts and ends on Idle 1's Stand |
 
 All frames were checked: no limb goes into a wall or box, below the ground (outside a pit), or off screen.
 Some poses are deliberately identical so moves share them and chain without a jump: the run's Contact is the Approach
@@ -154,7 +155,7 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 - Facing left (`facing` = $FF): `prepareFrame` negates each x offset with an EOR, and the + 1 goes into `anchorMod` once.
   `animate` subtracts dx instead of adding it. The turnaround's last frames are already stored facing the other way,
   so `facing` flips when the move **ends**, not partway through.
-- Total: 69 poses and 107 steps, about 2.5K. At most 85 poses (`findPose` multiplies by 27 with a byte for pose * 3).
+- Total: 72 poses and 117 steps, about 2.6K. At most 85 poses (`findPose` multiplies by 27 with a byte for pose * 3).
 - As built, the exporter writes finished endpoints; baking from angles at level start is not done yet.
 - The root (anchor) is x at the hip, y on the floor. Pinned poses and poses in the air (`free: true`, or `air` in a one-shot
   move after its first frame) use hip + leg length instead, so the body follows a smooth arc while the legs tuck. When a hand or foot stays put between two frames, dx/dy
@@ -309,7 +310,10 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   the exit and starts the timer**; stepping on it again always starts over. **Space** puts him back at the start.
 - **Time is a bar across the top 3 rows** (the user's choice), shrinking smoothly. If it runs out the exit **slams shut**
   (no half-shut door: the user wants to avoid its corner cases), but he can carry on practicing. Reaching the open exit
-  stops the bar. Three descending notes at 2, 1 and 0 seconds left (the last is the slam), and a jingle at the exit (the user's ideas). Neither the plate nor the exit is solid.
+  stops the bar. Three descending notes at 2, 1 and 0 seconds left (the last is the slam), and a jingle at the exit (the user's ideas).
+  At the exit he **cheers** (`cheerPending`, `startCheer`): a run brakes first (Stop), a walk stops, a stand or idle goes
+  straight into it, anything else waits until it ends. Input is ignored during it (no exit steps); then he stands and
+  can carry on. The jingle is its sound (steps can't cut off a tune). Neither the plate nor the exit is solid.
 - The test room (the user's layout) is the only room in the **test course** (the user's choice: it was going to be the
   first level, but the user will make the real levels with the editor). **The test course isn't part of the final game**
   (development only: the menus and a release build leave it out). Start bottom left, plate on the bottom floor, up the rope in the

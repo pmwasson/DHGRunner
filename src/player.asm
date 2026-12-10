@@ -305,6 +305,23 @@ back:
     bpl     keep                ; not STEP_EXIT
 
     ldx     moveIndex
+    bit     cheerPending        ; reached the exit: stop, then cheer
+    bpl     notCheering
+    cpx     #MOVE_RUN
+    bne     notRunning
+    ldx     #MOVE_STOP
+    jmp     changeMove
+notRunning:
+    cpx     #MOVE_WALK
+    jeq     stand
+    cpx     #MOVE_STAND
+    jeq     startCheer
+    cpx     #MOVE_IDLE
+    jeq     startCheer
+    cpx     #MOVE_IDLE2
+    jeq     startCheer
+    rts                         ; (until this move ends: moveEnded)
+notCheering:
     lda     jumpBuffer
     jne     startJump
     lda     #GRAB_FLOOR
@@ -392,6 +409,8 @@ sameStep:
 .endproc
 
 .proc   stand
+    bit     cheerPending
+    jmi     startCheer
     lda     #0
     sta     idleCount
     ldx     #MOVE_STAND
@@ -804,6 +823,8 @@ turned:
     jmp     joinMove
 
 standing:
+    bit     cheerPending
+    jmi     startCheer
     inc     idleCount
     lda     idleCount
     cmp     #IDLE_WAIT
@@ -813,6 +834,8 @@ standing:
 ; Either idle at random. Both start standing still: make that last 2 to 6
 ; seconds
 idle:
+    bit     cheerPending
+    jmi     startCheer
     ldx     #MOVE_IDLE
     jsr     random
     bpl     :+
@@ -825,6 +848,20 @@ idle:
     adc     #60
     sta     poseTimer
     rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; startCheer
+;
+; At the exit (cheerPending, set by updateCourse): cheer, then stand. Steps
+; that run or walk stop first (chooseMove), and anything else waits until its
+; move ends
+;-----------------------------------------------------------------------------
+.proc   startCheer
+    lda     #0
+    sta     cheerPending
+    ldx     #MOVE_CHEER
+    jmp     changeMove          ; tail call
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -856,6 +893,7 @@ jumpBuffer:     .byte   0               ; game frames left to use a press
 vaultSpeed:     .byte   0               ; 1/16 pixels a game frame, signed
 lateJump:       .byte   0               ; game frames left to jump after running off
 idleCount:      .byte   0
+cheerPending:   .byte   0               ; bit 7: reached the exit, cheer next
 crouching:      .byte   0               ; bit 7: after a long drop (MOVE_ROLL)
 fallTop:        .word   0               ; highest point (12.4) since leaving the floor
 randomSeed:     .byte   $a5

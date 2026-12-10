@@ -40,6 +40,7 @@ DIRTY_TITLE     = %00000100     ; the viewer's move name (game.asm)
     sta     barCols
     sta     barPixels
     sta     plateDown
+    sta     cheerPending
     jsr     changePlate
     lda     #0
     jmp     setExit             ; tail call
@@ -164,6 +165,8 @@ plateDone:
     bcs     notThere
     lda     #0
     sta     timerOn
+    lda     #$80                ; cheer when he can (player.asm)
+    sta     cheerPending
     lda     #TUNE_WIN
     jmp     playTune            ; tail call
 notThere:

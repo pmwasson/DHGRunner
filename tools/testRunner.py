@@ -1560,7 +1560,11 @@ def test_course(program, labels, png):
     place(EXIT_X + 10, EXIT_ROW)
     assert not game.get("timerOn") and game.get("exitOpen") and started(sounds) == ["tune"]
     bar = game.get("barCols")
-    game.skip(40)
+    moves = []
+    for _ in range(110):                # he cheers, then stands
+        game.skip(1)
+        moves.append(game.move)
+    assert "cheer" in moves and moves[-1] == "stand", moves
     assert game.get("barCols") == bar > 60
     check_picture(game, "at the exit")
 
@@ -1617,6 +1621,15 @@ def test_course(program, labels, png):
     go(-1, on(62), jump=True)
     go(-1, lambda: not game.get("timerOn"))
     assert game.get("exitOpen"), "ran out of time"
+    # Still running: he stops, cheers (whatever's held), then runs on
+    moves = []
+    game.hold(-1, True)
+    for _ in range(140):
+        game.skip(1)
+        if not moves or moves[-1] != game.move:
+            moves.append(game.move)
+    cheer = moves.index("cheer")
+    assert moves[cheer - 1:cheer + 3] == ["stop", "cheer", "stand", "run"] and moves.count("cheer") == 1, moves
     game.check_speed()
     print(f"course: finished in {frames / 30:.1f} of {COURSE_FRAMES // 30} seconds")
     if png:
