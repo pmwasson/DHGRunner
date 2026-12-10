@@ -3,7 +3,8 @@
 ;-----------------------------------------------------------------------------
 ; DHGR Runner
 ;
-; Esc quits to ProDOS, Tab switches between
+; The title screen first (title.asm): either button or any key plays. Esc
+; goes back to it, and from it quits to ProDOS. Tab switches between
 ;
 ; Playing (player.asm)
 ;   Left / right    run (joystick or arrow keys)
@@ -80,7 +81,13 @@ MACHINE_IIGS    = 2
     sta     CLR80COL            ; use RAMRD/RAMWRT for aux memory
     jsr     copyToAux
 
+    bit     startOnTitle
+    bpl     :+
+    jsr     startTitle
+    jmp     :++
+:
     jsr     startPlaying
+:
     jsr     setUpScene
     jsr     initMonochrome      ; shows page 1, so page 2 is drawn first
 
@@ -103,6 +110,10 @@ loop:
     jsr     paddleTap           ; about 2/3
 
     jsr     readKeys
+    bit     onTitle
+    bpl     notTitle
+    jsr     titleFrame
+notTitle:
     jsr     readInput
     jsr     animate
     bit     playing
@@ -212,9 +223,11 @@ message:
     bpl     noKey
     bit     KBDSTRB
     cmp     #KEY_ESC
-    jeq     quit
+    beq     escape
     cmp     #KEY_TAB
     beq     switchMode
+    bit     onTitle
+    jmi     startGame           ; any other key
     bit     playing
     bpl     viewer
     cmp     #KEY_SPACE
@@ -245,7 +258,14 @@ noKey:
 :
     rts
 
+escape:
+    bit     onTitle
+    jmi     quit
+    jmp     startTitle
+
 switchMode:
+    lda     #0
+    sta     onTitle
     lda     playing
     eor     #$80
     sta     playing
@@ -498,6 +518,8 @@ notCrouching:
     jeq     wallRunStep         ; the steps' sideways motion
     cpx     #MOVE_MANTLE
     jeq     mantleStep
+    cpx     #MOVE_LOWER
+    jeq     lowerStep
     jsr     inVaultDive
     bcc     moveDown            ; moveVault is moving him forward
     bcs     move                ; always
@@ -505,7 +527,7 @@ notCrouching:
     lda     moveLoops,x
     bpl     move                ; one-shot: always moves
     bit     moving
-    bpl     nextStep
+    jpl     nextStep
 move:
     lda     runnerX
     sta     prevX
@@ -542,6 +564,8 @@ moveY:
     cmp     #MOVE_CLIMB         ; up the wall: the steps go where they go
     beq     moveDown
     cmp     #MOVE_MANTLE
+    beq     moveDown
+    cmp     #MOVE_LOWER         ; and down it
     beq     moveDown
     cmp     #MOVE_LACHE         ; and round the bar
     beq     moveDown
@@ -1226,6 +1250,7 @@ rowHi:
 .include "rope.asm"
 .include "ledge.asm"
 .include "bar.asm"
+.include "title.asm"
 .include "course.asm"
 .include "font.asm"
 .include "fontData.asm"

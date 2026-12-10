@@ -2201,6 +2201,104 @@
      "hold": 2
     }
    ]
+  },
+  "lower": {
+   "H": 60,
+   "noGround": true,
+   "box": {
+    "x0": 24,
+    "x1": 40,
+    "top": 26
+   },
+   "note": "Lowering himself over the edge into the hang: the ledge climb backward (Stand, Crouch, Mantle, Pull up, Hang), with his back to the drop. All its poses are the climb's. The game then hangs at the climb's Hang.",
+   "frames": [
+    {
+     "name": "Stand",
+     "hold": 2,
+     "dx": 8,
+     "floor": 25,
+     "lean": 3,
+     "hip_y": 0,
+     "air": 0,
+     "n_thigh": 3,
+     "n_shin": 0,
+     "f_thigh": -3,
+     "f_shin": -2,
+     "n_uarm": -5,
+     "n_farm": 5,
+     "f_uarm": 5,
+     "f_farm": 10
+    },
+    {
+     "name": "Crouch",
+     "sound": "step",
+     "dx": 7,
+     "floor": 25,
+     "lean": 30,
+     "hip_y": 0,
+     "air": 0,
+     "n_thigh": 70,
+     "n_shin": -15,
+     "f_thigh": 60,
+     "f_shin": -25,
+     "n_uarm": 30,
+     "n_farm": 50,
+     "f_uarm": 20,
+     "f_farm": 40
+    },
+    {
+     "name": "Mantle",
+     "sound": "hand",
+     "anchor": "n_hand",
+     "ax": 25,
+     "ay": 25,
+     "lean": 25,
+     "hip_y": 0,
+     "air": 0,
+     "n_thigh": 95,
+     "n_shin": -80,
+     "f_thigh": 10,
+     "f_shin": -5,
+     "n_uarm": 20,
+     "n_farm": 10,
+     "f_uarm": 15,
+     "f_farm": 5
+    },
+    {
+     "name": "Pull up",
+     "anchor": "n_hand",
+     "ax": 24,
+     "ay": 25,
+     "lean": 12,
+     "hip_y": 0,
+     "air": 0,
+     "n_thigh": 20,
+     "n_shin": -35,
+     "f_thigh": 5,
+     "f_shin": -25,
+     "n_uarm": -15,
+     "n_farm": 155,
+     "f_uarm": -20,
+     "f_farm": 150
+    },
+    {
+     "name": "Hang",
+     "anchor": "n_hand",
+     "ax": 24,
+     "ay": 25,
+     "lean": 3,
+     "hip_y": 0,
+     "air": 0,
+     "n_thigh": 25,
+     "n_shin": -25,
+     "f_thigh": 15,
+     "f_shin": -30,
+     "n_uarm": 158,
+     "n_farm": 163,
+     "f_uarm": 160,
+     "f_farm": 166
+    }
+   ]
   }
  }
 }

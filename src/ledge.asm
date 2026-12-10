@@ -11,6 +11,8 @@
 ;                   same on one he could jump to)
 ;   Up / button 0   facing a low wall: mantle it (hands on top, knee up, stand).
 ;                   In the air, up held: mantle one his hands reach
+;   Down            standing on a wall with his back to its edge: lower himself
+;                   over it into the hang (the climb backward)
 ;
 ; Hanging and climbing are MOVE_CLIMB, from its Grab step: the steps' own
 ; motion takes him up and over, and hang keeps him at the Hang step until up
@@ -54,6 +56,16 @@ WALLRUN_PLANT   = 1             ; steps. The first is the run's Contact: skip it
 WALLRUN_GRAB    = 4
 WALLRUN_FRAMES  = 12            ; game frames from Plant to Grab (testRunner checks)
 PLANT_FRAMES    = 4             ; game frames of Plant
+
+; Lowering himself over an edge (MOVE_LOWER, the climb backward). During its
+; first step he moves evenly to where it starts, LOWER_X in front of where he
+; would grab the corner behind him (hangPosition), which is where the climb
+; leaves him; its steps take him down, and at the end he hangs at the climb's
+; Hang
+LOWER_X         = 237           ; 1/16 pixels (testRunner checks)
+LOWER_RANGE     = 15*16         ; 12.4: how far off he can start
+LOWER_FRAMES    = 8             ; game frames of its first step
+HANG_MOTION     = 16            ; 1/16 pixels: the climb's Grab to Hang, backward
 
 .segment "CODE"
 
@@ -416,6 +428,13 @@ no:
     lda     stepIndex
     cmp     #CLIMB_HANG
     bne     go
+    bit     hangWait            ; lowered with down held: not until it's let go
+    bpl     :+
+    lda     inputState
+    and     #INPUT_DOWN
+    bne     hangOn
+    sta     hangWait
+:
     lda     jumpBuffer
     bne     letGo
     lda     inputState
@@ -424,7 +443,8 @@ no:
     lda     inputState
     and     #INPUT_UP
     bne     go
-    sec                         ; hang on
+hangOn:
+    sec
     rts
 go:
     clc
@@ -467,6 +487,158 @@ letGo:
     jsr     standOnFloor
 :
     jmp     stand               ; tail call
+.endproc
+
+;-----------------------------------------------------------------------------
+; tryLower
+;
+; X = the current move, on the floor. If down is held and he's on top of a
+; wall he could hang from, with its corner behind him close enough, lower
+; himself into the hang and return carry set. Keeps X when it returns carry
+; clear
+;-----------------------------------------------------------------------------
+.proc   tryLower
+    lda     inputState
+    and     #INPUT_DOWN
+    beq     no
+    lda     grabDelay
+    bne     no
+    cpx     #MOVE_RUN
+    beq     no
+    stx     lowerMove
+    ldx     #0
+wallLoop:
+    lda     floorRow,x
+    beq     none
+    jsr     wallHeight
+    cmp     #LEDGE_MIN
+    bcc     next
+    lda     runnerY             ; standing on its top's row
+    cmp     floorTopLo,x
+    bne     next
+    lda     runnerY+1
+    cmp     floorTopHi,x
+    bne     next
+    jsr     hangPosition        ; the corner he'd hang from facing this way
+    ldy     #LOWER_X            ; where lowering starts: in front of that
+    jsr     forwardY
+    lda     hangX               ; close enough?
+    sec
+    sbc     runnerX
+    sta     tempZP
+    tay
+    lda     hangX+1
+    sbc     runnerX+1
+    sta     temp2ZP
+    jsr     tryLedge::near
+    bcs     next
+    cmp     #LOWER_RANGE
+    bcc     lower
+next:
+    inx
+    bne     wallLoop            ; always
+none:
+    ldx     lowerMove
+no:
+    clc
+    rts
+
+lower:
+    stx     ledgeIndex
+    ldy     #3                  ; an eighth of the way each game frame
+    jsr     shiftRight
+    lda     tempZP
+    sta     wallSpeedX
+    lda     #0
+    sta     wallSpeedY
+    sta     jumpBuffer
+    ldx     #MOVE_LOWER
+    jsr     changeMove
+    lda     #LOWER_FRAMES
+    sta     poseTimer
+    sec
+    rts
+.endproc
+.assert LOWER_FRAMES = 8, error, "tryLower divides by 8"
+.assert LOWER_X < 256, error, "forwardY adds a byte"
+
+; hangX += Y (1/16 pixels) the way he faces. Keeps X
+.proc   forwardY
+    tya
+    bit     facing
+    bmi     left
+    clc
+    adc     hangX
+    sta     hangX
+    bcc     :+
+    inc     hangX+1
+:
+    rts
+left:
+    sta     tempA
+    lda     hangX
+    sec
+    sbc     tempA
+    sta     hangX
+    bcs     :+
+    dec     hangX+1
+:
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; lowerStep
+;
+; The end of a step of MOVE_LOWER. The first: put him exactly where it starts
+; (he has moved there already). Then the steps' own motion
+;-----------------------------------------------------------------------------
+.proc   lowerStep
+    lda     stepIndex
+    bne     :+
+    lda     hangX
+    sta     runnerX
+    lda     hangX+1
+    sta     runnerX+1
+:
+    jmp     animate::move       ; tail call
+.endproc
+
+;-----------------------------------------------------------------------------
+; lowered
+;
+; MOVE_LOWER has finished: hang exactly at the climb's Hang (its steps leave
+; him within a fraction of a pixel of it), until down is let go and pressed
+; again
+;-----------------------------------------------------------------------------
+.proc   lowered
+    ldx     ledgeIndex
+    jsr     hangPosition        ; at Grab
+    ldy     #HANG_MOTION
+    jsr     backY
+    lda     hangX
+    sta     runnerX
+    lda     hangX+1
+    sta     runnerX+1
+    lda     hangY
+    sta     runnerY
+    lda     hangY+1
+    sta     runnerY+1
+    lda     #$80
+    sta     hangWait
+    ldx     #MOVE_CLIMB
+    lda     #CLIMB_HANG
+    jmp     joinMove            ; tail call
+
+; hangX -= Y the way he faces
+backY:
+    lda     facing
+    eor     #FACE_LEFT
+    sta     facing
+    jsr     forwardY
+    lda     facing
+    eor     #FACE_LEFT
+    sta     facing
+    rts
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -627,6 +799,8 @@ sum:    .byte   0
     lda     moveIndex
     cmp     #MOVE_MANTLE
     beq     mantle
+    cmp     #MOVE_LOWER
+    beq     lower
     cmp     #MOVE_WALLRUN
     bne     done
     lda     stepIndex
@@ -669,6 +843,10 @@ mantle:
     lda     stepIndex           ; the mantle's Reach moves both ways
     cmp     #MANTLE_REACH
     beq     sideways
+    rts
+lower:
+    lda     stepIndex           ; lowering: sideways during the first step
+    jeq     sideways            ; (wallSpeedY is 0)
     rts
 
 grab:
@@ -723,6 +901,8 @@ left:
 ;-----------------------------------------------------------------------------
 
 ledgeIndex:     .byte   0               ; wall he's on
+hangWait:       .byte   0               ; bit 7: hanging after lowering, down still held
+lowerMove:      .byte   0               ; tryLower
 ledgeJump:      .byte   0               ; bit 7: jumped at a wall, so grab it
 ledgeGlide:     .byte   0               ; airSpeed for that jump
 hangX:          .word   0               ; hangPosition, mantlePosition

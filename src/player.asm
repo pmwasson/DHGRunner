@@ -74,11 +74,20 @@ DIR_BACK        = 2
 .segment "CODE"
 
 ;-----------------------------------------------------------------------------
-; startPlaying
+; startPlaying / startRoom
 ;
-; Stand at the start of the course, with the timer off and the exit shut
+; Stand at the start of the course / of room A, with the timer off and the
+; exit shut
 ;-----------------------------------------------------------------------------
 .proc   startPlaying
+    lda     #0
+    sta     onTitle
+    lda     playRoom
+    ; fall through
+.endproc
+
+.proc   startRoom
+    pha
     lda     #0
     sta     keyDir
     sta     inputState
@@ -87,7 +96,8 @@ DIR_BACK        = 2
     sta     lateJump
     sta     grabDelay
     sta     ledgeJump
-    lda     playRoom
+    sta     hangWait
+    pla
     jsr     loadRoom
     lda     roomFacing
     sta     facing
@@ -176,29 +186,37 @@ found:
     beq     :+
     dec     jumpBuffer
 :
+    bit     onTitle             ; the title screen: the demo's, not the player's
+    bpl     player
+    lda     demoHeld
+    and     #DEMO_INPUTS
+    jmp     held
+player:
     lda     BUTTON0
     and     #$80
     lsr                         ; INPUT_JUMP
-    beq     :+
-    bit     inputState          ; last time's INPUT_JUMP
-    bvs     :+
-    ldx     #JUMP_BUFFER
-    stx     jumpBuffer
-:
-    sta     inputState
+    sta     tempZP
     lda     BUTTON1
     eor     #$80                ; held = walk
     and     #INPUT_RUN          ; bit 7
-    ora     inputState
+    ora     tempZP
     ora     keyDir
     bit     joystickFound
-    bpl     :+                  ; no joystick: ignore the paddle
+    bpl     held                ; no joystick: ignore the paddle
     ldx     paddleTaps
     ora     paddleInput,x
     ldx     paddleTapsY
     ora     paddleInputY,x
+held:
+    tax
+    and     #INPUT_JUMP
+    beq     :+
+    bit     inputState          ; last time's INPUT_JUMP
+    bvs     :+
+    lda     #JUMP_BUFFER
+    sta     jumpBuffer
 :
-    sta     inputState
+    stx     inputState
     rts
 
 paddleInput:
@@ -333,6 +351,8 @@ notCheering:
     bcs     keep
     ldx     moveIndex
     jsr     tryLedgeJump        ; (keeps X if not)
+    bcs     keep
+    jsr     tryLower            ; (keeps X if not)
     bcs     keep
     jsr     readDirection       ; (keeps X)
     cmp     #DIR_FORWARD
@@ -784,6 +804,8 @@ no:
     jeq     climbed
     cpx     #MOVE_MANTLE
     jeq     climbed
+    cpx     #MOVE_LOWER
+    jeq     lowered
     cpx     #MOVE_WALK
     beq     again
     cpx     #MOVE_RUN

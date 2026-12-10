@@ -62,7 +62,7 @@ TITLES = {
     "wallrun": "WALL RUN", "mantle": "SHORT WALL MANTLE", "turn": "TURNAROUND",
     "idle": "IDLE 1", "idle2": "IDLE 2", "ropeup": "ROPE CLIMB", "walk": "CAREFUL WALK",
     "climb": "LEDGE GRAB AND CLIMB", "letgo": "LET GO", "fall": "FALL", "land": "LAND",
-    "stand": "STAND", "stop": "STOP", "pivot": "PIVOT", "rland": "RUNNING LAND", "cheer": "CHEER", "lache": "LACHE",
+    "stand": "STAND", "stop": "STOP", "pivot": "PIVOT", "rland": "RUNNING LAND", "cheer": "CHEER", "lache": "LACHE", "lower": "LOWER TO HANG",
 }
 TITLE_CELLS = 20
 

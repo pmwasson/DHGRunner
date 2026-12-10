@@ -9,6 +9,14 @@
    "floors": [[121, 0, 79], [180, 0, 79]]
   },
   {
+   "name": "TITLE",
+   "note": "The title screen (title.asm): D.H.G. RUNNER is drawn in the box. Not in a course.",
+   "start": [140, 168, 1],
+   "floors": [[44, 0, 79], [168, 0, 79]],
+   "walls": [[44, 168, 6, 6], [44, 168, 73, 73]],
+   "ropes": [[8, 45, 150], [71, 45, 150]]
+  },
+  {
    "name": "TEST ROOM",
    "course": "test",
    "note": "The test room (the user's layout, and the first room built): start bottom left, plate on the bottom floor, up the rope in the pit, over the box, up the steps, along the top floor, over its box, catch the tall rope in the gap, climb, leap to the exit on the high floor at the left",

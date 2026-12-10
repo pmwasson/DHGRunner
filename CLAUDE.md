@@ -13,7 +13,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 - `tools/levels.json` is the source of truth for rooms (the viewer's and the test room so far), and `tools/exportLevels.py`
   checks them and writes `build/levelData.asm` (see Level format).
 - `tools/poses.json` is the source of truth for animation: bone lengths and every frame's joint angles
-  and placement for all 24 moves (123 frames).
+  and placement for all 25 moves (128 frames).
 - `tools/skeleton.py` is reference forward kinematics in Python. It reads `poses.json` and gives joint
   positions, matching the preview exactly (checked to 1e-14 on every frame). Start the exporter from it.
 - `tools/preview.html` is the interactive preview (open in a browser): plays every move in DHR mono at
@@ -22,10 +22,10 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `tools/testRunner.py` assembles the game and tests it in a simulated IIe (`tools/sim6502.py`): drawing against a
-  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), and reach (the jumps and the lache against the editor's model). No disk image or emulator needed.
-  The whole run takes about 6 minutes (room about 3.5, draw, viewer and play under a minute each). The simulator runs about 5 times
+  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), reach (the jumps and the lache against the editor's model), and the title screen (its demo twice). No disk image or emulator needed.
+  The whole run takes about 8 minutes (room about 3.5, title about 1.5, draw, viewer and play under a minute each). The simulator runs about 5 times
   faster than a real IIe, and skips the wait for the vertical blank when no sound is playing (`vblWaitIIe`), which doubles that. Run it after changing code
-  or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room`, `course` or `reach`; `--png DIR` saves pictures).
+  or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room`, `course`, `reach` or `title`; `--png DIR` saves pictures).
 - `src/game.asm` is the main program: main loop, animation, position and drawing set up, and the move viewer
   (Tab switches to it and back: arrows = previous/next move, Space = in place / moving, F = face the other way,
   down on the rope traverse = let go). The move's name is at the top (`TITLES` in `exportPoses.py`); changing move redraws
@@ -37,6 +37,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 - `src/ledge.asm` is ledges (the top corners of walls): grabbing, hanging, letting go, climbing up, and the wall run.
 - `src/bar.asm` is bars (the lache): drawing them, catching one, the swing and the three releases.
 - `src/course.asm` is the course: the start plate, the timer bar and the exit.
+- `src/title.asm` is the title screen and its demo (see Title screen).
 - `src/font.asm` is the font for titles, menus and the controls screen (see Font). Its glyphs are in `tools/font.py`, which writes
   `build/fontData.asm` (`--asm`) and pictures (`--png`, `--styles`).
 - `src/room.asm` is rooms: unpacking one (`loadRoom`), drawing it, landing, edges and collisions.
@@ -99,7 +100,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 - `dx`: sideways offset for one-shot moves that cross an obstacle.
 - `hold`: how many ticks to show the frame (2 or 3 on crouches, hangs, apexes).
 
-## Moves (24 animations, 123 frames, 78 different poses)
+## Moves (25 animations, 128 frames, 78 different poses)
 
 | Key | Move | Frames | Notes |
 |---|---|---|---|
@@ -126,6 +127,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 | pivot | Pivot | 1 | Turning round from a stand or walk: the turnaround's front-on frame. `facing` flips when it ends |
 | rland | Running land | 1 | Running jump's Land, then straight into the run's Down with the front foot staying put |
 | lache | Lache | 6 | Caught on a bar, one swing through: Catch, Under, Sweep, Top, then Under and Swing back with no press (see Lache). Arms 1.3 times long |
+| lower | Lower to hang | 5 | The ledge climb backward (Stand, Crouch, Mantle, Pull up, Hang), with his back to the drop: all the climb's poses |
 | cheer | Cheer | 10 | At the exit, front-on: elbows out, fists pumped up over his head and down 3 times (the user's idea), bouncing; starts and ends on Idle 1's Stand |
 
 All frames were checked: no limb goes into a wall or box, below the ground (outside a pit), or off screen.
@@ -158,7 +160,7 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 - Facing left (`facing` = $FF): `prepareFrame` negates each x offset with an EOR, and the + 1 goes into `anchorMod` once.
   `animate` subtracts dx instead of adding it. The turnaround's last frames are already stored facing the other way,
   so `facing` flips when the move **ends**, not partway through.
-- Total: 78 poses and 123 steps, about 2.8K. The two dropped moves, kept for the viewer, use 9 poses no other move
+- Total: 78 poses and 128 steps, about 2.8K. The two dropped moves, kept for the viewer, use 9 poses no other move
   does (rope traverse 5, slide 4): leaving them out of the game is the first way to make room if poses run short. At most 85 poses (`findPose` multiplies by 27 with a byte for pose * 3).
 - The exporter writes finished endpoints (no baking at level start: one character only).
 - The root (anchor) is x at the hip, y on the floor. Pinned poses and poses in the air (`free: true`, or `air` in a one-shot
@@ -248,6 +250,10 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   Walls go after any floor that runs along their top, so he stands on that floor, not the wall. The first one (34 rows,
   at the bottom right) replaced the two steps there (the user's choice). A floor mustn't cross a wall's side: the side is
   drawn a byte at a time and would cut it.
+- A wall one column wide is a **thin wall** (for the title's box: the user didn't want its sides as double lines): a single
+  line down the middle of its column (`THIN_PIXEL`), with its sides, corners and collisions on that line, and both walk
+  limits on it as for a box. The line starts a row below its top, because `drawPixels` stores whole bytes and would cut a
+  floor along the top; that floor draws the corner.
 - He is on a floor while his hips are between its ends. Running goes off the edge (`runOff`). Every other move stops
   `WALK_MARGIN` before it (`checkEdges`), so braking and turning near an edge are safe too.
 
@@ -270,6 +276,13 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - He waits at Hang until up is held; held all along he climbs straight up. Down or jump lets go (`letgo`, `GRAB_DELAY`
   as with ropes). The steps' own motion takes him up and over; `climbed` stands him on the floor along the top.
 - Sounds: hand on Grab, step on Crouch.
+- **Lowering (built):** down, standing on top of a wall he could hang from with its corner behind him (facing away from the
+  drop), within `LOWER_RANGE` (15 pixels) of where the climb leaves him (`LOWER_X` in front of where he'd grab that corner),
+  from a stand, walk or idle: `lower`, the climb backward. During its first step he moves evenly to the exact spot, then the
+  steps take him down, and `lowered` puts him exactly at the climb's Hang (the backward steps end within a fraction of a
+  pixel of it). He hangs on while down is still held (`hangWait`); down again lets go, up climbs back to the same spot. The
+  floor along a wall's top usually ends at the corner; on the title's box it carries on, and he passes down through it
+  as the climb passes up through it. Sounds: step on Crouch, hand on Mantle.
 - **Wall run:** jump while running at a wall within `WALLRUN_RANGE` (or up while running at one), up to `WALLRUN_MAX` (48)
   rows tall, so it reaches walls the jump can't (over 42). During Plant he moves to where Plant is drawn (straight there if
   he's already past it, so his foot never goes into the wall), then the steps' own dx; upward he moves evenly from Plant to
@@ -338,10 +351,9 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   crouch: 15 game frames, one more for every 2 rows further, at most 30 (the user agreed these numbers), with a thud.
   With down held as he lands he rolls instead, losing no time and running on, but only with `ROLL_ROOM` (64 pixels) of clear
   floor ahead; without it he lands as from a short drop (no penalty). Down does nothing else on landing.
-- **The careful walk stops at edges** instead of falling. Down at the edge could lower him into the ledge hang
-  (the climb backwards), and down again lets go. An edge wobble is a possible extra.
-- Built: running off edges, the walk stopping at them, letting go of ropes and ledges, and the long-drop crouch and roll.
-  Not yet: lowering himself from an edge.
+- **The careful walk stops at edges** instead of falling. An edge wobble is a possible extra.
+- Built: running off edges, the walk stopping at them, letting go of ropes and ledges, the long-drop crouch and roll, and
+  lowering himself from a wall's edge into the hang (see Ledges: only walls' corners, like grabbing).
 
 ## Course (the user's idea)
 
@@ -394,6 +406,31 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 **Starting point:** a non-scrolling test room with joystick controls and a few obstacles at fixed, known
 positions (walls, boxes, ropes, a pit) to tune the feel before choosing a structure.
 
+## Title screen (built: the user's design)
+
+- The room called **TITLE** in `levels.json` (no course; `exportLevels.py` requires it): a big box, its top a floor right
+  across the screen like the bottom one (the climb out at a corner carries him past the side, so the top must carry on;
+  the user suggested climbing the outside instead, which has no way out of the box), its sides thin walls (columns 6 and 73,
+  124 rows), a rope hanging from the top by each side (columns 8 and 71; the user asked for the second, for symmetry).
+- In it **D.H.G.** (thin pen) over **RUNNER**, both double size (the user's choice of periods and a thinner D.H.G.:
+  "D.H.G.RUNNER" is 12 characters and only 10 fit at double size, and D.H.G. lines up over RUNNER exactly).
+  `drawScene` draws them (`drawTitleScreen`) into the scenery, so he passes in front of them.
+- He starts in **Idle 1** under the R. After 10 s **PRESS [ TO START** types itself out on the bottom row, a letter every
+  4 game frames with a click (`DIRTY_PRESS`: one letter per page per game frame, which makes that game frame slow; he
+  never gets below the box, so the saved scenery doesn't need it).
+- **The joystick doesn't move him** (the user's choice). Either button or **any key** plays (the user's choice), apart
+  from Esc (quits) and Tab (the move viewer). Only a fresh press of a button counts (`titleButtons`), so one still held
+  from the game (walking when Esc was pressed) doesn't start it again; and one still held when the game starts isn't a jump.
+  **Esc in the game or the viewer comes back to the title.**
+- **The demo** (always on screen, so nothing appears or vanishes: the user's idea): after 20 s, and 15 s after each one
+  ends, `demoScript` plays the real game with a list of (game frames, inputs) in place of the joystick, plus `DEMO_CHEER`
+  and `DEMO_WATCH`. Run right (the side stops him), cheer, back left to the rope, climb it, leap at the corner (up let go
+  for 2 frames first, or `grabDelay` stops the grab), climb onto the top, check his watch, run to the far end (the screen
+  side stops him), lower himself over the edge, let go, the long drop's crouch, run back under the R (about 50 s).
+  Every part that follows a random idle ends somewhere fixed (a wall, a rope, a corner, the screen side), so it doesn't
+  drift as it loops; only the last run is timed, from a fixed spot. `testRunner.py title` plays it twice and checks each
+  stop. After changing the room or the moves it uses, run that test.
+
 ## Full game (planned: the user's design)
 
 - **Three courses: tutorial, standard and expert** (plus the test course, for development only). Standard and expert are each 8-12 timed rooms, played in order.
@@ -434,7 +471,7 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   then 3 to 5 bytes an element (boxes, floors, walls, ropes, bars in that order), then 0. The test room is 78 bytes.
   `loadRoom` unpacks one into main $0800 up: **parallel arrays** for floors, boxes and walls (`floorRow`, `floorTopLo`,
   ... indexed by X, stepped with `inx`, ending with a row of 0; this lifted the old 18-entry limit), and rope records.
-  The viewer's two lines are a room too (`ROOM_VIEWER`), loaded by Tab; `playRoom` is the room to play: `ROOM_PLAY`, from `"play"` in `levels.json` (the test room), until there are menus.
+  The viewer's two lines are a room too (`ROOM_VIEWER`), loaded by Tab, and so is the title screen (`ROOM_TITLE`); `playRoom` is the room to play: `ROOM_PLAY`, from `"play"` in `levels.json` (the test room), until there are menus.
   Room names are capitals, digits and spaces (they'll be shown in the font), all different; the viewer's is first.
   Each room has a course (test, tutorial, standard, expert; the viewer's none), in file order: `courseLo/Hi` point at
   each course's room numbers, ending with $FF. The test course has the test room.
@@ -443,7 +480,6 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 ## Next steps
 
-1. Lowering himself from an edge into the hang (the climb backward), the lache (bars),
-   and HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s.
-2. The full game (above): the level format and editor are built; next the menus and room selection, then pits that
-   restart and tutorial text, then reference times and best times.
+1. HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s, and a room with bars.
+2. The full game (above): the level format, editor and title screen are built; next the menus and room selection, then
+   pits that restart and tutorial text, then reference times and best times.

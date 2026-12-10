@@ -10,6 +10,8 @@ Exports the poses and assembles src/game.asm into build/test.*, then checks:
           joystick and then with the keyboard, on one long floor
   room    the test room: edges, the pit, the way up, boxes, ropes, walls, long drops, and random play
   course  the plate, timer, exit and Space, and running the whole course
+  reach   the jumps and the lache against the level editor's model
+  title   the title screen, its demo, and starting the game
 
 Usage, from anywhere:
     python3 tools/testRunner.py                 # everything (about 2 minutes)
@@ -254,14 +256,18 @@ def test_font(program, labels, png):
 # ---------------------------------------------------------------------------
 
 class Game:
+    START_ON_TITLE = 0
+
     def __init__(self, program, labels, joystick=True, flat=False):
         """flat: one floor right across on row 121 instead of the room."""
         self.labels = labels
         self.lines = {}
         self.joystick = joystick
         self.m = Machine(program, 128 if joystick else 255)
-        # Always the test room, whichever room levels.json says the game plays
+        # Always the test room, whichever room levels.json says the game plays,
+        # and straight into it (TitleGame has the title screen)
         self.m.main[labels["playRoom"]] = TEST_ROOM
+        self.m.main[labels["startOnTitle"]] = self.START_ON_TITLE
         self.pc = 0x6000
         self.sounds = []        # (move, step, SND_*) for each sound started
         self.skip_wait = True   # False to run every cycle of waitVBL
@@ -329,6 +335,9 @@ class Game:
             lines = {(x, row) for row, left, right in self.floors()
                      for x in range(left, right + 1)}
             for top, left, right, base in self.blocks():
+                if left + 6 == right:       # a thin wall: a line down the middle
+                    lines |= {(left + 3, y) for y in range(top + 1, base)}
+                    continue
                 lines |= {(x, top) for x in range(left, right + 1)}
                 lines |= {(x, y) for x in (left, right) for y in range(top, base)}
             if self.get("playing"):
@@ -372,6 +381,8 @@ class Game:
                 assert title in title_pixels().values(), f"not a move's name during {self.move}"
                 self.title = title
                 body -= title
+            elif self.get("onTitle"):
+                body -= title_screen()  # the name, and the bottom row of text
             else:
                 body -= CHANGING
                 if not body:            # all of him is in the doorway
@@ -434,10 +445,14 @@ class Game:
         assert VISIBLE <= early, f"flipped outside vertical blank ({early}-{late})"
 
     def check_quit(self):
+        """Esc goes to the title screen, and Esc again quits."""
         self.m.key = KEY_ESC
+        again = False
         try:
-            for _ in range(60000):
+            for _ in range(3000000):
                 self.pc = self.m.step(self.pc)
+                if not again and self.get("onTitle") and not self.m.key & 0x80:
+                    self.m.key, again = KEY_ESC, True
         except BadOpcode as error:
             assert "at bf00" in str(error), error
         else:
@@ -495,6 +510,23 @@ def test_viewer(program, labels, png):
 
 
 TITLE_ROWS = 24                         # the viewer's top row of cells
+
+
+class TitleGame(Game):
+    """The game from the start: the title screen."""
+    START_ON_TITLE = 0x80
+
+
+def title_screen(cache=[]):
+    """The title screen's name, and everything below the box (the press line)."""
+    if not cache:
+        import font
+        cache.append(font.draw("D.H.G.", 2, 1, double=True, thin=True) | font.draw("RUNNER", 2, 2, double=True)
+                     | {(x, y) for x in range(560) for y in range(PRESS_TOP, 192)})
+    return cache[0]
+
+
+PRESS_TOP = 169         # rows: the bottom of the title's box is on 168
 
 
 def title_pixels(cache={}):
@@ -969,7 +1001,7 @@ def stand_at(game, x, row, left=False):
     game.hold(0)
     game.m.button0 = 0
     game.m.main[labels["floorIndex"]] = index
-    game.m.set_word(labels["runnerX"], x * 16)
+    game.m.set_word(labels["runnerX"], round(x * 16))
     game.m.set_word(labels["runnerY"], (row - 1) * 16)
     game.m.main[labels["facing"]] = 0xFF if left else 0
     game.m.main[labels["dropState"]] = 0
@@ -1154,17 +1186,54 @@ def test_ledge(program, labels, png):
                 game.hold(0, up=1)
                 seen = run(game, 60, on_top)
                 assert on_top(), seen
+                climbed = game.x
                 continue
             seen += run(game, 60, on_floor)
             game.hold(0)
             run(game, 10)
             assert "letgo" in seen and on_floor() and game.move in ("land", "stand"), seen
+
+        # Down with his back to the edge, where the climb left him or a little
+        # further in: he lowers himself into the hang (the climb backward), and
+        # hangs on while down is held. Up climbs back to the same spot
+        for back in (0, 6, 14, 18):
+            stand_at(game, climbed + way * back, top, way < 0)
+            game.hold(0, up=-1)
+            seen = run(game, 40, hanging)
+            if back > 15:                   # LOWER_RANGE
+                assert "lower" not in seen and on_top(), (back, seen)
+                continue
+            assert hanging() and "lower" in seen, (back, seen)
+            run(game, 20)
+            assert hanging(), "let go with down still held"
+            game.hold(0)
+            run(game, 4)
+            game.hold(0, up=1)
+            seen = run(game, 60, on_top)
+            assert on_top() and game.x == climbed, (seen, game.x, climbed)
+        # Then down again lets go
+        stand_at(game, climbed, top, way < 0)
+        game.hold(0, up=-1)
+        run(game, 40, hanging)
+        game.hold(0)
+        run(game, 4)
+        game.hold(0, up=-1)
+        seen = run(game, 60, on_floor)
+        assert "letgo" in seen and on_floor(), seen
+        # Facing the edge: nothing
+        stand_at(game, climbed, top, way > 0)
+        game.hold(0, up=-1)
+        seen = run(game, 30)
+        assert "lower" not in seen and on_top(), seen
+        sounds = {ep.SOUNDS[n - 1] for name, _, n in game.sounds if name == "lower" and n <= 7}
+        assert sounds == {"hand", "step"}, sounds
+
         sounds = {ep.SOUNDS[n - 1] for name, _, n in game.sounds if name == "climb" and n <= 7}
         assert sounds == {"hand", "step"}, sounds
         sounds = {ep.SOUNDS[n - 1] for name, _, n in game.sounds if name == "wallrun" and n <= 7}
         assert sounds == {"runstep", "jump"}, sounds
         game.check_speed()
-    print(f"room: climbed the wall facing both ways ({total} game frames on it)")
+    print(f"room: climbed the wall facing both ways, and lowered himself from it ({total} game frames on it)")
     if png:
         save_png(png / "ledge.png", game.m.pixels(1 + game.m.page2), 560, 192, 2, 4)
 
@@ -1809,13 +1878,117 @@ def test_lache(program, labels, text, phys):
           f"(columns {bar_col} and {second}), and down passes them")
 
 
+def test_title(program, labels, png):
+    """The title screen: the name in the box, PRESS [ TO START typed out after
+    10 seconds, the joystick doing nothing, the demo (twice, as it loops), and
+    starting the game with a button or a key, or the viewer with Tab."""
+    import font
+    title = ROOMS[[room["name"] for room in ROOMS].index("TITLE")]
+    home = (title["start"][0], title["start"][1] - 1)
+    (top, base, left_col, _), (_, _, right_col, _) = title["walls"]
+    left_line, right_line = left_col * 7 + 3, right_col * 7 + 3     # thin walls
+    grab = ep.bake(MOVES["climb"], MOVES["climb"]["frames"][1])[2]["n_hand"][0]
+    hang = ep.bake(MOVES["climb"], MOVES["climb"]["frames"][2])[2]["n_hand"][0]
+    press = font.draw("PRESS [ TO START", 2, 7)
+    press_delay, press_rate = 10 * 30, 4                    # title.asm
+
+    game = TitleGame(program, labels)
+    lit = game.m.pixels(1 + game.m.page2)
+    assert font.draw("D.H.G.", 2, 1, double=True, thin=True) | font.draw("RUNNER", 2, 2, double=True) <= lit
+    assert game.move == "idle" and (game.x, game.y) == home, (game.move, game.x, game.y)
+
+    # The joystick doesn't move him (and doesn't start the game)
+    game.hold(1, True, up=1)
+    game.skip(60)
+    assert game.get("onTitle") and (game.x, game.y) == home and game.move in ("idle", "idle2", "stand")
+    game.hold(0)
+
+    # The press line: nothing, then a letter every few game frames. Drawing
+    # one makes that game frame slow
+    frames = 64
+    game.skip(press_delay - 5 - frames)
+    assert not {p for p in game.m.pixels(1 + game.m.page2) if p[1] >= PRESS_TOP}
+    start = len(game.m.flips)
+    game.skip(5 + 16 * press_rate + 4)
+    game.slow |= set(range(start, len(game.m.flips) + 1))
+    shown = {p for p in game.m.pixels(1 + game.m.page2) if p[1] >= PRESS_TOP}
+    assert shown == press, "PRESS [ TO START"
+    clicks = [n for move, _, n in game.sounds if n == 1]
+    assert len(clicks) == 13, f"{len(clicks)} clicks for 13 letters"
+
+    # The demo, twice: it starts from wherever the last left him
+    def tour():
+        seen, stops = [], {}
+        while not game.get("demoOn"):
+            game.skip(1)
+        after = 60                  # and until he has stopped
+        while game.get("demoOn") or after:
+            after -= not game.get("demoOn")
+            game.skip(1)
+            assert 0 < game.x < 560 and game.get("onTitle")
+            if not seen or seen[-1] != game.move:
+                seen.append(game.move)
+                stops.setdefault(game.move, []).append((game.x, game.y))
+            if game.move == "climb" and game.get("stepIndex") == 1:
+                stops["grab"] = (game.x, game.y)
+            if game.y == top - 1 and game.get("dropState") == 0:
+                stops["on top"] = True
+        return seen, stops
+
+    for n in (1, 2):
+        seen, stops = tour()
+        want = ["run", "cheer", "ropeup", "rjump", "climb", "idle2", "lower", "climb", "letgo", "roll", "stop"]
+        it = iter(seen)
+        assert all(m in it for m in want), f"demo {n}: {seen}"
+        assert stops["grab"] == (left_line + grab, top - 1 + 26), f"demo {n}: grabbed the corner at {stops['grab']}"
+        assert stops["on top"], f"demo {n}: never on top of the box"
+        assert stops["climb"][1] == (right_line - hang, top - 1 + 26), f"demo {n}: hung at {stops['climb'][1]}"
+        assert game.move in ("stand", "idle", "idle2") and abs(game.x - home[0]) < 4 and game.y == home[1], \
+            f"demo {n}: ended at {game.x},{game.y} ({game.move})"
+    game.check_speed()
+    print(f"title: the name, the press line, the joystick ignored, and the demo twice ({len(seen)} moves)")
+    if png:
+        save_png(png / "title.png", game.m.pixels(1 + game.m.page2), 560, 192, 2, 4)
+
+    # Starting: a button (still held: not a jump), any key, Tab for the viewer
+    game = TitleGame(program, labels)
+    game.m.button0 = 1
+    game.skip(30)
+    assert not game.get("onTitle") and game.get("roomIndex") == TEST_ROOM and game.move in ("stand", "idle")
+    game.m.button0 = 0
+    for key in (0xC1, KEY_SPACE, KEY_LEFT):
+        game = TitleGame(program, labels)
+        game.press(key)
+        game.skip(10)
+        assert not game.get("onTitle") and game.get("roomIndex") == TEST_ROOM, hex(key)
+    game = TitleGame(program, labels)
+    game.press(KEY_TAB)
+    assert not game.get("onTitle") and not game.get("playing")
+    game = TitleGame(program, labels)
+    game.check_quit()
+    # Esc in the game with a button held (walking): the title waits for it to
+    # be let go and pressed again
+    game = Game(program, labels)
+    game.m.button1 = 1
+    game.m.key = KEY_ESC
+    game.skip(40)
+    assert game.get("onTitle"), "Esc didn't go to the title"
+    game.m.button1 = 0
+    game.skip(3)
+    assert game.get("onTitle"), "a button held from the game started it again"
+    game.m.button1 = 1
+    game.skip(3)
+    assert not game.get("onTitle"), "button 1 didn't start the game"
+    print("title: a button or a key plays, Tab is the viewer, Esc quits, and Esc in the game comes back")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Test the game in a simulated Apple IIe")
-    parser.add_argument("tests", nargs="*", metavar="draw font viewer play room course reach")
+    parser.add_argument("tests", nargs="*", metavar="draw font viewer play room course reach title")
     parser.add_argument("--png", type=Path, help="folder to save pictures in")
     args = parser.parse_args()
-    if set(args.tests) - {"draw", "font", "viewer", "play", "room", "course", "reach"}:
-        parser.error("the tests are draw, font, viewer, play, room, course and reach")
+    if set(args.tests) - {"draw", "font", "viewer", "play", "room", "course", "reach", "title"}:
+        parser.error("the tests are draw, font, viewer, play, room, course, reach and title")
     if args.png:
         args.png.mkdir(parents=True, exist_ok=True)
     program, labels = assemble()
@@ -1834,6 +2007,8 @@ def main():
         test_course(program, labels, args.png)
     if not args.tests or "reach" in args.tests:
         test_reach(program, labels)
+    if not args.tests or "title" in args.tests:
+        test_title(program, labels, args.png)
     print("all passed")
 
 

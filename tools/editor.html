@@ -183,6 +183,8 @@ function checkAll(data) {
     if (!/^[A-Z0-9 ]+$/.test(n)) out.push(`room name "${n}": capitals, digits and spaces only (it's shown in the font)`);
   });
   if (names[0] !== "VIEWER") out.push("the first room must be the viewer's");
+  const title = data.rooms.find(r => r.name === "TITLE");
+  if (!title || title.course) out.push("there must be a room called TITLE, not in a course (the title screen)");
   if (data.play && !names.includes(data.play)) out.push(`play: no room called ${data.play}`);
   return out;
 }
@@ -204,6 +206,7 @@ let data = null, handle = null, cur = 1, sel = null, tool = "select", grid = tru
 let undoStack = [], redoStack = [], dirty = false, drag = null, hover = null;
 const $ = id => document.getElementById(id);
 const room = () => data.rooms[cur];
+const THIN_PIXEL = 3;       // a wall one column wide is a single line down the middle of it (room.asm)
 const KINDS = {floors: "floor", boxes: "box", walls: "wall", ropes: "rope", bars: "bar"};
 const MANY = ["floors", "boxes", "walls", "ropes", "bars"];     // lists of elements
 
@@ -233,7 +236,9 @@ function drawScene(r) {
     for (let y = top + 1; y < base; y++) { px(first * 7, y); px(last * 7 + 6, y); }
   };
   for (const [base, first, last] of r.boxes || []) block(base - BOX_HEIGHT, base, first, last);
-  for (const [top, base, first, last] of r.walls || []) block(top, base, first, last);
+  for (const [top, base, first, last] of r.walls || [])
+    if (first === last) vline(first * 7 + THIN_PIXEL, top + 1, base - 1);     // a thin wall (room.asm)
+    else block(top, base, first, last);
   for (const [col, top, bottom] of r.ropes || []) { hline(col * 7, col * 7 + 6, top - 1); vline(col * 7 + 3, top, bottom); }
   for (const [row, col] of r.bars || []) { hline(col * 7, col * 7 + 6, row); px(col * 7, row + 1); px(col * 7 + 6, row + 1); }
   if (r.plate) { const [row, col] = r.plate; hline(col * 7, col * 7 + 13, row - 2); hline(col * 7, col * 7 + 13, row - 1); }
@@ -368,7 +373,9 @@ function surfacesOf(r) {
   const s = [], m = PHYS.boxMargin;
   (r.boxes || []).forEach((b, i) => s.push({kind: "boxes", i, row: b[0] - BOX_HEIGHT, base: b[0], left: b[1] * 7 - m, right: (b[2] + 1) * 7 + m}));
   (r.floors || []).forEach((f, i) => s.push({kind: "floors", i, row: f[0], left: f[1] * 7, right: (f[2] + 1) * 7}));
-  (r.walls || []).forEach((w, i) => s.push({kind: "walls", i, row: w[0], base: w[1], left: w[2] * 7 - m, right: (w[3] + 1) * 7 + m}));
+  (r.walls || []).forEach((w, i) => s.push({kind: "walls", i, row: w[0], base: w[1], ...(w[2] === w[3]
+    ? {left: w[2] * 7 + THIN_PIXEL - m, right: w[2] * 7 + THIN_PIXEL + 1 + m}         // thin: its line
+    : {left: w[2] * 7 - m, right: (w[3] + 1) * 7 + m})}));
   return s;
 }
 
@@ -596,6 +603,10 @@ function renderRoomProps() {
   const el = $("roomProps"), r = room(); el.innerHTML = "<h2>Room</h2>";
   el.append(field("Name", r.name, v => { if (data.play === r.name) data.play = v.toUpperCase(); r.name = v.toUpperCase(); }));
   if (cur === 0) { el.insertAdjacentHTML("beforeend", '<p class="note">The move viewer\'s lines. Its floors must stay on rows 121 and 180 (game.asm).</p>'); return; }
+  if (r.name === "TITLE") {
+    el.insertAdjacentHTML("beforeend", '<p class="note">The title screen (title.asm), in no course: D.H.G. RUNNER is drawn in the box. The demo is a list of inputs that depends on this layout: after changing it, run <kbd>testRunner.py title</kbd>.</p>');
+    return;
+  }
   const l = document.createElement("label"); l.textContent = "Course";
   const s = document.createElement("select");
   for (const c of COURSES) s.add(new Option(c + (c === "test" ? " (not in the game)" : ""), c, false, r.course === c));
@@ -638,6 +649,9 @@ function renderSelProps() {
   if (sel.kind === "boxes" || sel.kind === "walls") {
     const h = sel.kind === "boxes" ? BOX_HEIGHT : it[1] - it[0], [way, ok] = wayOver(h);
     el.insertAdjacentHTML("beforeend", `<p class="way" style="color:var(--${ok ? "green" : "red"})">${h} rows: ${way}</p>`);
+    if (sel.kind === "walls") el.insertAdjacentHTML("beforeend", it[2] === it[3]
+      ? '<p class="note">One column wide: a thin wall, drawn as a single line down the middle of the column, with its sides and corners on that line. Its line starts a row below its top, where a floor along the top draws the corner. Standing on top of a wall with his back to its edge, down lowers him into the hang.</p>'
+      : '<p class="note">One column wide makes it a thin wall (a single line). Standing on top with his back to its edge, down lowers him into the hang.</p>');
   }
   if (sel.kind === "bars") {
     const lines = [];

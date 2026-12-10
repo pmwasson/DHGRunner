@@ -55,6 +55,7 @@ h2{font:700 18px "Space Grotesk",sans-serif;margin:0 0 10px}
           <button data-a="jump">Jump</button>
           <button data-a="vault">Kong vault</button>
           <button data-a="climb">Ledge climb</button>
+          <button data-a="lower">Lower to hang</button>
           <button data-a="slide">Slide</button>
           <button data-a="rope">Rope traverse</button>
           <button data-a="rjump">Running jump</button>
@@ -65,7 +66,7 @@ h2{font:700 18px "Space Grotesk",sans-serif;margin:0 0 10px}
           <button data-a="idle">Idle 1</button>
           <button data-a="idle2">Idle 2</button>
           <button data-a="cheer">Cheer</button>
-          <button data-a="lache">Lache (draft)</button>
+          <button data-a="lache">Lache</button>
           <button data-a="ropeup">Rope climb</button>
           <button data-a="letgo">Let go</button>
           <button data-a="fall">Fall</button>
@@ -252,6 +253,12 @@ const anims={
   {name:"Mantle",anchor:"n_hand",ax:25,ay:25,lean:25,hip_y:0,air:0,n_thigh:95,n_shin:-80,f_thigh:10,f_shin:-5,n_uarm:20,n_farm:10,f_uarm:15,f_farm:5},
   {name:"Crouch",sound:"step",dx:7,floor:25,lean:30,hip_y:0,air:0,n_thigh:70,n_shin:-15,f_thigh:60,f_shin:-25,n_uarm:30,n_farm:50,f_uarm:20,f_farm:40},
   {name:"Stand",hold:2,dx:8,floor:25,lean:3,hip_y:0,air:0,n_thigh:3,n_shin:0,f_thigh:-3,f_shin:-2,n_uarm:-5,n_farm:5,f_uarm:5,f_farm:10}]},
+ lower:{H:60,noGround:true,box:{x0:24,x1:40,top:26},note:"Lowering himself over the edge into the hang: the ledge climb backward (Stand, Crouch, Mantle, Pull up, Hang), with his back to the drop. All its poses are the climb's. The game then hangs at the climb's Hang.",frames:[
+  {name:"Stand",hold:2,dx:8,floor:25,lean:3,hip_y:0,air:0,n_thigh:3,n_shin:0,f_thigh:-3,f_shin:-2,n_uarm:-5,n_farm:5,f_uarm:5,f_farm:10},
+  {name:"Crouch",sound:"step",dx:7,floor:25,lean:30,hip_y:0,air:0,n_thigh:70,n_shin:-15,f_thigh:60,f_shin:-25,n_uarm:30,n_farm:50,f_uarm:20,f_farm:40},
+  {name:"Mantle",sound:"hand",anchor:"n_hand",ax:25,ay:25,lean:25,hip_y:0,air:0,n_thigh:95,n_shin:-80,f_thigh:10,f_shin:-5,n_uarm:20,n_farm:10,f_uarm:15,f_farm:5},
+  {name:"Pull up",anchor:"n_hand",ax:24,ay:25,lean:12,hip_y:0,air:0,n_thigh:20,n_shin:-35,f_thigh:5,f_shin:-25,n_uarm:-15,n_farm:155,f_uarm:-20,f_farm:150},
+  {name:"Hang",anchor:"n_hand",ax:24,ay:25,lean:3,hip_y:0,air:0,n_thigh:25,n_shin:-25,f_thigh:15,f_shin:-30,n_uarm:158,n_farm:163,f_uarm:160,f_farm:166}]},
  letgo:{noGround:true,note:"Letting go of a rope or ledge: hands just open, arms still up. The arms are drawn 1.15× long, halfway back from the rope traverse's 1.3×. Goes straight into Fall; gravity does the moving.",frames:[
   {name:"Let go",free:true,arm:1.15,lean:2,hip_y:0,air:0,n_thigh:10,n_shin:-8,f_thigh:-2,f_shin:-16,n_uarm:130,n_farm:160,f_uarm:-130,f_farm:-160}]},
  fall:{noGround:true,note:"Falling, from any move: arms out and waving, knees a little bent. Loops until his feet reach a floor; gravity does the moving, so the frames have none of their own.",frames:[

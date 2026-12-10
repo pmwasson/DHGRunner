@@ -26,6 +26,7 @@ BAR_ROWS        = 3             ; (drawn by barColumn)
 DIRTY_PLATE     = %00000001
 DIRTY_EXIT      = %00000010
 DIRTY_TITLE     = %00000100     ; the viewer's move name (game.asm)
+DIRTY_PRESS     = %00001000     ; the title screen's PRESS [ TO START
 
 .segment "CODE"
 
@@ -288,8 +289,19 @@ done:
 :
     pla
     lsr                         ; DIRTY_TITLE
+    pha
+    bcc     :+
+    jsr     redrawTitle
+:
+    pla
+    lsr                         ; DIRTY_PRESS
     bcc     done
-    jmp     redrawTitle         ; tail call
+    ldx     #0
+    lda     drawPage
+    beq     :+
+    inx
+:
+    jmp     drawPress           ; tail call
 done:
     rts
 .endproc

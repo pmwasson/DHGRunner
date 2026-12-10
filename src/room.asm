@@ -12,12 +12,14 @@
 ; Its top reaches BOX_MARGIN past the sides, and that's as close as he can get
 ; to it lower down, so he's always on it or beside it. A wall is the same, but
 ; taller (so he can't vault it) and wide enough to walk on. Its top corners are
-; ledges (ledge.asm)
+; ledges (ledge.asm). A wall one column wide is a thin wall: a single line down
+; the middle of its column (THIN_PIXEL), and its sides and corners are there
 ;-----------------------------------------------------------------------------
 
 WALK_MARGIN     = 8             ; pixels from an edge that the walk stops
 BOX_HEIGHT      = 6             ; rows: the vault is drawn for this
 BOX_MARGIN      = 4             ; pixels
+THIN_PIXEL      = 3             ; a thin wall's line, in its column
 
 ; Distances to a box are to BOX_MARGIN from its side
 BOX_WALK        = 6*16          ; 12.4: as close as he can go on the floor
@@ -130,6 +132,11 @@ floorLoop:
     ldy     floorRow,x
     beq     done
     jsr     setRow
+    jsr     isThin
+    bne     :+
+    ldy     floorRow,x          ; a thin wall: the line from the row below
+    jmp     sideLoop            ; its top (drawPixels would cut a floor there)
+:
     lda     floorFirst,x
     sta     tempZP
 columnLoop:
@@ -157,6 +164,8 @@ sideLoop:
     beq     nextFloor
     sty     temp2ZP
     jsr     setRow
+    jsr     isThin
+    beq     thin
     lda     floorFirst,x
     ldy     #$01                ; leftmost pixel
     jsr     drawPixels
@@ -165,11 +174,21 @@ sideLoop:
     jsr     drawPixels
     ldy     temp2ZP
     bne     sideLoop            ; always
+thin:
+    lda     floorFirst,x
+    ldy     #1<<THIN_PIXEL
+    jsr     drawPixels
+    ldy     temp2ZP
+    bne     sideLoop            ; always
 
 nextFloor:
     inx
     bne     floorLoop           ; always
 done:
+    bit     onTitle
+    bpl     :+
+    jmp     drawTitleScreen     ; tail call
+:
     rts
 
 clear:
@@ -189,6 +208,19 @@ clear:
     inc     screenPtr+1
     dex
     bne     :-
+    rts
+.endproc
+
+; Z set if block X is a thin wall (a box or wall one column wide: boxes are
+; always 2). Keeps X and Y
+.proc   isThin
+    lda     floorBase,x
+    beq     no
+    lda     floorFirst,x
+    cmp     floorLast,x
+    rts
+no:
+    lda     #1                  ; Z clear
     rts
 .endproc
 
@@ -563,6 +595,7 @@ floor:
     sta     floorBase,x
     sta     endMargin
     jsr     columns
+    jsr     ends
     jsr     walkToEnds
     jmp     next
 
@@ -576,6 +609,8 @@ box:
     lda     #BOX_MARGIN*16
     sta     endMargin
     jsr     columns
+    jsr     ends
+narrow:
     lda     endL                ; too narrow to walk on: both walk limits in
     clc                         ; the middle
     adc     endR
@@ -601,6 +636,26 @@ wall:
     lda     #BOX_MARGIN*16
     sta     endMargin
     jsr     columns
+    jsr     isThin
+    bne     wide
+    lda     endL                ; thin: one pixel, its line
+    clc
+    adc     #THIN_PIXEL*16
+    sta     endL
+    bcc     :+
+    inc     endL+1
+:
+    lda     endL
+    clc
+    adc     #16
+    sta     endR
+    lda     endL+1
+    adc     #0
+    sta     endR+1
+    jsr     ends
+    jmp     narrow
+wide:
+    jsr     ends
     jsr     walkToEnds
 
 next:
@@ -686,8 +741,8 @@ bar:
     ldx     floorCount
     jmp     elementLoop
 
-; floorFirst/Last from the next two bytes, and the ends, endMargin past the
-; columns: endL = first * 112, endR = (last + 1) * 112
+; floorFirst/Last from the next two bytes: endL = first * 112, endR = (last +
+; 1) * 112
 columns:
     lda     (roomPtr),y
     iny
@@ -707,6 +762,10 @@ columns:
     sta     endR
     lda     t112+1
     sta     endR+1
+    rts
+
+; The ends, endMargin past endL and endR
+ends:
     lda     endL                ; left = endL - endMargin
     sec
     sbc     endMargin
@@ -806,7 +865,7 @@ roomIndex:      .byte   0               ; loadRoom: the room in use
 ropeOffset:     .byte   0
 floorCount:     .byte   0
 endMargin:      .byte   0
-lbarOffset:      .byte   0               ; loadRoom
+lbarOffset:     .byte   0               ; loadRoom
 endL:           .word   0               ; a floor's column ends
 endR:           .word   0
 t112:           .word   0               ; times112

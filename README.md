@@ -14,20 +14,24 @@ pixel position without pre-shifted copies. He runs at a steady 30 frames a secon
 Boot `disk/dhgrunner.dsk` on an Apple IIe (enhanced), IIc or IIgs, or in an emulator such as AppleWin. ProDOS starts
 `RUNNER.SYSTEM`, which loads the game.
 
+It opens on the title screen, where he waits in the box under the name and, given time, shows off a few moves on his
+own. Press either joystick button or any key to play (Esc quits, Tab opens the move viewer).
+
 | Joystick | Keyboard | Action |
 |---|---|---|
 | Left / right | Left / right arrows | Run (turns around when you change direction) |
 | Button 1 held | Closed-apple held | Walk carefully (stops at edges) |
 | Button 0 | Open-apple | Jump: standing jump, running jump, vault a box ahead, mantle a low wall, or run up a wall |
-| Up / down | Up / down arrows | Grab a rope or ledge, climb up, slide down a rope |
+| Up / down | Up / down arrows | Grab a rope or ledge, climb up, slide down a rope, lower yourself over an edge |
 | | Space | Back to the start of the course |
 | | Tab | Move viewer (arrows pick a move, Space = in place / moving, F = flip) |
-| | Esc | Quit |
+| | Esc | Back to the title screen (Esc there quits) |
 
 On a rope, left or right turns him to face the other way, and jump lets go (or leaps off with a direction held).
 Facing a low wall (10 to 26 rows), up or jump mantles it: hands on top, knee up, and he's standing on it.
 Facing a taller wall, up jumps and grabs its top. Running at a wall, jump runs up it, even one too tall to jump to.
-Hanging from a ledge, up climbs onto it, and down or jump lets go.
+Hanging from a ledge, up climbs onto it, and down or jump lets go. Standing on top of a wall with your back to its
+edge, down lowers him over it into the hang.
 Jump into a bar and he catches it and swings through: press jump to let go, early (low), at the sweep (longest) or at
 the top (high). With no press he swings back and drops. Hold down in the air to pass a bar.
 There is no dying and no fall damage, but a long drop leaves him crouching for a moment, which costs time. Hold
@@ -48,7 +52,7 @@ This exports the animation data, assembles the game, builds `disk/dhgrunner.dsk`
 
 ```
 python3 tools/testRunner.py            # everything
-python3 tools/testRunner.py course     # or just draw, font, viewer, play, room, course or reach
+python3 tools/testRunner.py course     # or just draw, font, viewer, play, room, course, reach or title
 python3 tools/testRunner.py --png DIR  # also save pictures of the screen
 ```
 
@@ -66,10 +70,11 @@ counts for every pose, scripted and random play in the room, and a full run thro
 | `src/ledge.asm` | Grabbing and climbing walls |
 | `src/bar.asm` | Bars: catching one, swinging through and letting go (the lache) |
 | `src/course.asm` | Start plate, timer bar, exit |
+| `src/title.asm` | The title screen and its demo |
 | `src/sound.asm` | Sound effects and tunes |
 | `src/font.asm` | Line-drawn font for titles and menus, normal or double size |
 | `src/draw.asm` | Line and head drawing, copied into both main and aux memory |
-| `tools/poses.json` | The animation: bone lengths and joint angles for 24 moves |
+| `tools/poses.json` | The animation: bone lengths and joint angles for 25 moves |
 | `tools/preview.html` | Interactive animation preview (open in a browser) |
 | `tools/exportPoses.py` | Turns the poses into assembly data |
 | `tools/levels.json` | The rooms: floors, boxes, walls, ropes, plate, exit, start and time |
