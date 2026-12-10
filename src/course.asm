@@ -29,6 +29,8 @@ DIRTY_TITLE     = %00000100     ; the viewer's move name (game.asm)
 DIRTY_CLEAR     = %00001000     ; clear the bottom line (line.asm), then
 DIRTY_LINE      = %00010000     ; draw its next letter
 
+TICK_ROW        = BAR_ROWS      ; the tick: 2 rows under the bar
+
 .segment "CODE"
 
 ;-----------------------------------------------------------------------------
@@ -44,6 +46,7 @@ DIRTY_LINE      = %00010000     ; draw its next letter
     sta     plateDown
     sta     cheerPending
     jsr     changePlate
+    jsr     setTick
     lda     #0
     jmp     setExit             ; tail call
 .endproc
@@ -316,6 +319,150 @@ done:
 .endproc
 
 ;-----------------------------------------------------------------------------
+; setTick
+;
+; The tick under the time bar: where the bar ended when he set the room's best
+; time (so while the bar is longer, he's ahead of it). Only on the pages, like
+; the bar (drawTick, from drawBar). Keeps num (reachedExit's time)
+;-----------------------------------------------------------------------------
+.proc   setTick
+    lda     num
+    pha
+    lda     num+1
+    pha
+    lda     #$ff                ; none
+    sta     newTick
+    lda     timeFrames
+    ora     timeFrames+1
+    jeq     got                 ; no timer
+    ldx     roomIndex
+    lda     bestLo,x
+    sta     mulA
+    and     bestHi,x
+    cmp     #$ff
+    beq     got                 ; no best time
+    lda     bestHi,x
+    sta     mulA+1
+
+    lda     #0                  ; product = best * barSpeed (24 bits)
+    sta     mulA+2
+    sta     product
+    sta     product+1
+    sta     product+2
+    lda     barSpeed
+    sta     mulB
+    lda     barSpeed+1
+    sta     mulB+1
+    ldx     #16
+mulLoop:
+    lsr     mulB+1
+    ror     mulB
+    bcc     :+
+    lda     product
+    clc
+    adc     mulA
+    sta     product
+    lda     product+1
+    adc     mulA+1
+    sta     product+1
+    lda     product+2
+    adc     mulA+2
+    sta     product+2
+:
+    asl     mulA
+    rol     mulA+1
+    rol     mulA+2
+    dex
+    bne     mulLoop
+
+    lda     #<(BAR_COLUMNS*7-1) ; x = the bar's whole width - product / 256
+    sec                         ; (one less, so a best of 0 is on the screen)
+    sbc     product+1
+    sta     num
+    lda     #>(BAR_COLUMNS*7-1)
+    sbc     product+2
+    sta     num+1
+    bcs     :+
+    lda     #0                  ; (it can't run out before the best, but)
+    sta     num
+    sta     num+1
+:
+    lda     #7                  ; its column and pixel
+    jsr     divide
+    tax
+    lda     spanFirst,x         ; 1 << pixel
+    sta     newBits
+    lda     num
+    sta     newTick
+
+got:
+    lda     newTick
+    sta     tickCol
+    lda     newBits
+    sta     tickBits
+    pla
+    sta     num+1
+    pla
+    sta     num
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
+; drawTick
+;
+; Bring the tick on page drawPage up to date (pageTick, pageBits: what's
+; there). From drawBar
+;-----------------------------------------------------------------------------
+.proc   drawTick
+    ldx     #0
+    lda     drawPage
+    beq     :+
+    inx
+:
+    stx     tickPage
+    lda     pageTick,x
+    cmp     tickCol
+    bne     :+
+    lda     pageBits,x
+    cmp     tickBits
+    beq     done                ; as it is
+:
+    lda     pageTick,x          ; the old one away
+    cmp     #$ff
+    beq     :+
+    ldy     #0
+    jsr     tickColumn
+:
+    ldx     tickPage
+    lda     tickBits
+    sta     pageBits,x
+    lda     tickCol
+    sta     pageTick,x
+    cmp     #$ff
+    beq     done
+    ldy     tickBits
+    jmp     tickColumn          ; tail call
+done:
+    rts
+.endproc
+
+; Store Y (pixels) in column A of the tick's rows on page drawPage
+.proc   tickColumn
+    sta     tickAt
+    sty     tickPixels
+    ldy     #TICK_ROW
+    jsr     setRow
+    lda     tickAt
+    ldy     tickPixels
+    jsr     drawPixels
+    ldy     #TICK_ROW+1
+    jsr     setRow
+    lda     tickAt
+    ldy     tickPixels
+    jmp     drawPixels          ; tail call
+.endproc
+
+;-----------------------------------------------------------------------------
 ; drawExit
 ;
 ; A doorway: an outline, with a shutter (every other row) if it's shut. Only
@@ -466,7 +613,7 @@ clearLoop:
 cleared:
     lda     barEnd
     sta     pageBar,y
-    rts
+    jmp     drawTick            ; tail call
 
 barMask:
     .byte   $00,$01,$03,$07,$0f,$1f,$3f
@@ -521,3 +668,15 @@ exitAll:        .byte   0               ; bit 7: drawExit draws all of it,
 pageBar:        .byte   0,0             ; columns lit on each page
 barPage:        .byte   0               ; drawBar
 barEnd:         .byte   0
+tickCol:        .byte   $ff             ; the tick's column ($FF: none),
+tickBits:       .byte   0               ; and its pixel
+pageTick:       .byte   $ff,$ff         ; the column it's in on each page,
+pageBits:       .byte   0,0             ; and its pixel
+newTick:        .byte   0               ; setTick
+newBits:        .byte   0
+tickPage:       .byte   0               ; drawTick
+tickAt:         .byte   0               ; tickColumn
+tickPixels:     .byte   0
+mulA:           .byte   0,0,0
+mulB:           .word   0
+product:        .byte   0,0,0

@@ -22,10 +22,10 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `tools/testRunner.py` assembles the game and tests it in a simulated IIe (`tools/sim6502.py`): drawing against a
-  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), reach (the jumps and the lache against the editor's model), the title screen (its demo twice), and the menus (every screen pixel for pixel, a course, practice). No disk image or emulator needed.
+  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), reach (the jumps and the lache against the editor's model), the title screen (its demo twice), the menus (every screen pixel for pixel, a course, practice), and saving (the best times file and the tick). No disk image or emulator needed.
   The whole run takes about 9 minutes (room about 3.5, title about 1.5, draw, viewer, play and menu under a minute each). The simulator runs about 5 times
   faster than a real IIe, and skips the wait for the vertical blank when no sound is playing (`vblWaitIIe`), which doubles that. Run it after changing code
-  or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room`, `course`, `reach`, `title` or `menu`; `--png DIR` saves pictures).
+  or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room`, `course`, `reach`, `title`, `menu` or `save`; `--png DIR` saves pictures).
   The screens in `menu.asm` don't flip pages, so their tests use `screen()` (run until one waits for input) instead of game frames.
 - `src/game.asm` is the main program: main loop, animation, position and drawing set up, and the move viewer
   (development builds only: Tab in the test room switches to it and back, the user's choice, as the tests use it; arrows = previous/next move, Space = in place / moving, F = face the other way,
@@ -41,6 +41,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 - `src/title.asm` is the title screen and its demo (see Title screen).
 - `src/menu.asm` is the screens that don't move: the menu, the room selection (thumbnails), a course's results, the controls.
 - `src/play.asm` is playing a course or practicing a room, and the times (see Menus and courses).
+- `src/save.asm` is the best times on disk (see Best times).
 - `src/line.asm` is the bottom line of text: the title's PRESS line, a course room's name, PRESS ESC TO END.
 - `src/font.asm` is the font for titles, menus and the controls screen (see Font). Its glyphs are in `tools/font.py`, which writes
   `build/fontData.asm` (`--asm`) and pictures (`--png`, `--styles`).
@@ -58,10 +59,11 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 
 ## Memory map
 
-- $0800-$1FFF free in both banks, except main $0800-$0A47: the room in use (`loadRoom`'s arrays, ropes and bars).
+- $0800-$1FFF free in both banks, except in main $0800-$0A47, the room in use (`loadRoom`'s arrays, ropes and bars), and
+  $1A00-$1FFF, the best times file (`TIMES_DATA`, 512 bytes) and its 1K ProDOS buffer.
   $2000-$5FFF DHGR pages 1 and 2 (both banks).
 - $6000-$BAFF main: the program, starting with the `MIRROR` segment (`draw.asm`, whose first instruction is `jmp main`).
-  It's about 19,500 bytes (to $AC40 or so), so about 3.7K is left.
+  It's about 20,500 bytes (to $B000 or so), so about 2.9K is left.
 - Aux: `copyToAux` copies `MIRROR` to the same addresses, $6000 up. It must end below $8000 (the linker checks).
   $8000-$BFFF is a clean copy of the scenery: main's half of the screen, then aux's. The rest is free.
 - Zero page is shared by both banks (ALTZP is never touched), so it carries all data between the two copies.
@@ -467,8 +469,25 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   140 x 48 tile), drawn from `loadRoom`'s arrays with thin lines (floors, boxes and walls, ropes, bars, the exit). The
   frame is drawn with EOR (`xorPixel`), so drawing it again takes it away. Left and right go past the ends into the next
   course with rooms (tutorial, standard, expert, then test in a development build).
-- **Best times** (each room's, and each course's total) are kept in memory: a course run, practice and the test room all
-  count. **Saving them to disk comes later** (the user's choice), as does the tick on the time bar.
+- **Best times** (each room's, and each course's total): a course run, practice and the test room all count. Saved on disk
+  (see Best times).
+
+## Best times (built)
+
+- **On disk** (`save.asm`): the file `RUNNER.DATA` (BIN), next to the game (named to match `RUNNER` and `RUNNER.SYSTEM`: the user's choice). `loadTimes` reads it once at the start; `saveTimes`
+  writes it when a screen opens (`screenStart`) and when quitting, only if a best time changed (`timesDirty`). Never during
+  play, as the drive would make him stutter. Any error (no file, a write-protected disk) just means the times aren't kept,
+  and it doesn't try again until there's a new best time.
+- The file: a count, then 4 bytes for each time: a **fingerprint** and the time in game frames. `exportLevels.py` writes
+  each room's (a CRC-16 of its packed data, not its name) and each course's (from its rooms', in order) as `roomIdLo/Hi`
+  and `courseIdLo/Hi`. So adding, moving or renaming rooms keeps their times, a room whose layout changes starts afresh,
+  and records that match nothing are dropped at the next save. At most 127 times (512 bytes).
+- **The tick** (`setTick`, `drawTick` in `course.asm`): 2 rows under the time bar (rows 3 and 4), at where the bar ended
+  when the room's best time was set, so while the bar is still longer than it he's ahead. Like the bar, only on the pages
+  (from `drawBar`), as he can't reach the top rows. Rooms with a time keep rows 0 to 5 clear (`TOP_ROW`: the exporter and
+  editor check). It moves as soon as he sets a new best, at the exit.
+- The simulator has a stand-in for ProDOS's MLI (create, open, read, write, set EOF, close on `Machine.files`; QUIT still
+  stops it), and `testRunner.py save` checks the file, reading it back, a short file, a write-protected disk and the tick.
 - **The bottom line** (`line.asm`): game rooms keep **nothing below row 168** (`LINE_ROW`), so the font's bottom row of cells
   is free for a line of text (the user's rule; the exporter and editor check it, and the editor shades that strip). The
   test room is exempt (development only) and never shows a line; the header's flags byte says which rooms keep it free. A
@@ -488,8 +507,7 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 - **Timers:** each room has a reference time; the limit is that plus plenty of margin for standard and less for expert
   (a factor per course, to tune). A scripted run of each room in `testRunner.py`, like `course` (15.1 s now), can measure
   the reference and check the room can be finished in time.
-- **Best times:** the time bar has a tick mark at the best time for that room (standard and expert). Best times are saved
-  to disk (a small ProDOS file), so they last between games. (Kept in memory so far: see Menus and courses.)
+- **Best times:** built (see Best times): saved on disk, and a tick on the time bar.
 - **Main menu and room selection:** built (see Menus and courses).
 - **Level editor (decided):** a browser page like `preview.html`, for making the game's rooms (development only, not for
   players to make their own). It writes the level data, and the tests read the same file.
@@ -529,5 +547,4 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 1. HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s, and a room with bars.
 2. The full game (above): the level format, editor, title screen, menus, room selection, courses and practice are built;
-   next pits that restart and tutorial text, then reference times, and best times saved to disk with the tick on the
-   time bar.
+   next pits that restart and tutorial text, then reference times.

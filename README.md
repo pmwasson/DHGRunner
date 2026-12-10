@@ -19,8 +19,9 @@ own. Press either joystick button or any key for the menu (Esc quits).
 
 From the menu, play a whole course (tutorial, standard or expert) for the best total time, or practice any single room,
 picked from thumbnails of every room. Everything is open from the start. At the end of a course you get each room's
-time and the total, with a `*` on new best times (kept until you quit, for now). In practice he stays in the room after
-the exit, so you can go again. The controls screen sums up the controls, and QUIT goes back to ProDOS. Esc goes back a step, and so does button 1
+time and the total, with a `*` on new best times. Best times are saved on the disk (the file RUNNER.DATA), and a tick
+under the time bar marks where the bar was when you set the room's best. In practice he stays in the room after the
+exit, so you can go again. The controls screen sums up the controls, and QUIT goes back to ProDOS. Esc goes back a step, and so does button 1
 (closed-apple) on the menus.
 
 | Joystick | Keyboard | Action |
@@ -79,6 +80,7 @@ counts for every pose, scripted and random play in the room, and a full run thro
 | `src/title.asm` | The title screen and its demo |
 | `src/menu.asm` | The menu, room selection, results and controls screens |
 | `src/play.asm` | Playing a course or practicing a room, and the times |
+| `src/save.asm` | Saving and loading the best times |
 | `src/line.asm` | The line of text along the bottom |
 | `src/sound.asm` | Sound effects and tunes |
 | `src/font.asm` | Line-drawn font for titles and menus, normal or double size |

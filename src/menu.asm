@@ -969,6 +969,8 @@ roomLoop:
     sta     courseBestLo,x
     lda     total+1
     sta     courseBestHi,x
+    lda     #$80
+    sta     timesDirty
     lda     #'*'
     jsr     putChar
 :
@@ -1077,6 +1079,7 @@ controls:
 ; now must be let go before they count (one pressed while it draws counts)
 ;-----------------------------------------------------------------------------
 .proc   screenStart
+    jsr     saveTimes           ; any new best times (save.asm)
     sta     LOWSCR
     lda     #0
     sta     drawPage

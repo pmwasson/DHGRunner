@@ -93,6 +93,10 @@ ROOM_BAR        = 5
     sta     pageDirty+1
     sta     pageBar
     sta     pageBar+1
+    lda     #$ff                ; no best time's tick (course.asm)
+    sta     pageTick
+    sta     pageTick+1
+    lda     #0
     sta     drawPage
     jsr     newPages            ; the bottom line starts again (line.asm)
     jsr     drawScene

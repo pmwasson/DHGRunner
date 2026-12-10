@@ -2,8 +2,10 @@
 switching (RAMRD, RAMWRT, 80STORE), page flipping, vertical blank, keyboard,
 joystick and buttons 0 and 1.
 
-It only has what the runner uses. There is no ROM or ProDOS: the few ROM
-routines the game calls are stubs, and anything unexpected raises BadOpcode.
+It only has what the runner uses. There is no ROM: the few ROM routines the
+game calls are stubs, and anything unexpected raises BadOpcode. ProDOS's MLI is
+a stand-in for the calls the best times use (create, open, read, write, set
+EOF, close) on files in `files`; QUIT raises BadOpcode ("at bf00").
 See testRunner.py.
 """
 
@@ -32,7 +34,7 @@ op("bit","24:zp:3 2c:abs:4")
 for m, b in (("asl",0),("rol",0x20),("lsr",0x40),("ror",0x60),("dec",0xC0),("inc",0xE0)):
     op(m, f"{b+6:x}:zp:5 {b+0x16:x}:zpx:6 {b+0xe:x}:abs:6 {b+0x1e:x}:abx:7" + (f" {b+0xa:x}:acc:2" if b < 0xC0 else ""))
 for c, m in ((0x10,"bpl"),(0x30,"bmi"),(0x50,"bvc"),(0x70,"bvs"),(0x90,"bcc"),(0xB0,"bcs"),(0xD0,"bne"),(0xF0,"beq")): T[c]=(m,"rel",2,False)
-for c, m, cy in ((0xAA,"tax",2),(0xA8,"tay",2),(0x8A,"txa",2),(0x98,"tya",2),(0xE8,"inx",2),(0xC8,"iny",2),(0xCA,"dex",2),(0x88,"dey",2),(0x18,"clc",2),(0x38,"sec",2),(0x78,"sei",2),(0x48,"pha",3),(0x68,"pla",4),(0x60,"rts",6),(0xEA,"nop",2),(0x9A,"txs",2),(0xBA,"tsx",2)): T[c]=(m,"imp",cy,False)
+for c, m, cy in ((0xAA,"tax",2),(0xA8,"tay",2),(0x8A,"txa",2),(0x98,"tya",2),(0xE8,"inx",2),(0xC8,"iny",2),(0xCA,"dex",2),(0x88,"dey",2),(0x18,"clc",2),(0x38,"sec",2),(0x78,"sei",2),(0x48,"pha",3),(0x68,"pla",4),(0x60,"rts",6),(0xEA,"nop",2),(0x9A,"txs",2),(0xBA,"tsx",2),(0x08,"php",3),(0x28,"plp",4)): T[c]=(m,"imp",cy,False)
 T[0x20]=("jsr","abs",6,False); T[0x4C]=("jmp","abs",3,False)
 
 
@@ -58,6 +60,10 @@ class Machine:
         s.paddle_y = 128        # joystick Y
         s.button0 = s.button1 = 0
         s.strobe = -99999       # cycle the paddle timer was started
+        s.files = {}            # ProDOS: name -> bytearray
+        s.mli_calls = []        # (command, name or None), each MLI call
+        s.write_protected = False
+        s.open_files = {}       # reference number -> name
         s.taps = []             # cycles after that, for each read of paddle 0
         s.speaker = []          # cycle of each toggle
         s.flips = []            # (cycle, page shown) for each page switch
@@ -121,7 +127,69 @@ class Machine:
         s.sp = (s.sp + 1) & 255
         return s.main[0x100 + s.sp]
 
+    def mli(s):
+        """A ProDOS MLI call (JSR $BF00, command, parameters): returns the
+        address to carry on at."""
+        lo = s.pop()
+        ret = (s.pop() << 8 | lo) + 1
+        cmd, par = s.main[ret], s.main[ret + 1] | s.main[ret + 2] << 8
+        m = s.main
+        word = lambda a: m[a] | m[a + 1] << 8
+        def name(a):
+            a = word(a)
+            return bytes(m[a + 1:a + 1 + m[a]]).decode()
+        err = 0
+        if cmd == 0x65:
+            raise BadOpcode("QUIT: opcode bb at bf00")
+        elif cmd == 0xC0:                   # create
+            n = name(par + 1)
+            s.mli_calls.append(("create", n))
+            if s.write_protected: err = 0x2B
+            elif n in s.files: err = 0x47
+            else: s.files[n] = bytearray()
+        elif cmd == 0xC8:                   # open
+            n = name(par + 1)
+            s.mli_calls.append(("open", n))
+            if n not in s.files: err = 0x46
+            else:
+                ref = 1 + len(s.open_files)
+                s.open_files[ref] = n
+                m[par + 5] = ref
+        elif cmd in (0xCA, 0xCB):           # read, write
+            n = s.open_files.get(m[par + 1])
+            s.mli_calls.append(("read" if cmd == 0xCA else "write", n))
+            buf, count = word(par + 2), word(par + 4)
+            if n is None: err = 0x43
+            elif cmd == 0xCA:
+                data = s.files[n][:count]
+                m[buf:buf + len(data)] = data
+                m[par + 6], m[par + 7] = len(data) & 255, len(data) >> 8
+                if not data: err = 0x4C
+            elif s.write_protected: err = 0x2B
+            else:
+                s.files[n][:count] = m[buf:buf + count]
+                m[par + 6], m[par + 7] = count & 255, count >> 8
+        elif cmd == 0xD0:                   # set EOF
+            n = s.open_files.get(m[par + 1])
+            s.mli_calls.append(("eof", n))
+            size = word(par + 2) | m[par + 4] << 16
+            if n is None: err = 0x43
+            elif s.write_protected: err = 0x2B
+            else: s.files[n] = (s.files[n] + bytearray(size))[:size]
+        elif cmd == 0xCC:                   # close
+            n = s.open_files.pop(m[par + 1], None)
+            s.mli_calls.append(("close", n))
+            if n is None: err = 0x43
+        else:
+            raise BadOpcode(f"MLI call {cmd:02x} at bf00")
+        s.a = s.nz(err)
+        s.c = err != 0
+        s.cy += 2000                        # (a guess: they're slow)
+        return ret + 3
+
     def step(s,pc):
+        if pc == 0xBF00 and not s.rd:
+            return s.mli()
         o=s.r(pc)
         if o not in T: raise BadOpcode(f"opcode {o:02x} at {pc:04x}, reading {'aux' if s.rd else 'main'}")
         m,mode,cy,pen=T[o]; b1=s.r(pc+1) if mode not in("imp","acc") else 0; n=pc+2; ad=None
@@ -181,6 +249,8 @@ class Machine:
         elif m=="sec": s.c=1
         elif m=="pha": s.push(s.a)
         elif m=="pla": s.a=s.nz(s.pop())
+        elif m=="php": s.push(s.n<<7|s.v<<6|0x30|int(s.z)<<1|int(s.c))
+        elif m=="plp": p=s.pop(); s.n=p>>7; s.v=p>>6&1; s.z=bool(p&2); s.c=bool(p&1)
         elif m=="jmp": n=ad
         elif m=="jsr": s.push((n-1)>>8); s.push((n-1)&255); n=ad
         elif m=="rts": n=(s.pop()|s.pop()<<8)+1

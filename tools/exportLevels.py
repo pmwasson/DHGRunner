@@ -48,6 +48,9 @@ COLUMNS = 80
 BAR_PIXELS = COLUMNS * 7
 EXIT_COLUMNS = 3        # course.asm
 FRAMES = 30             # game frames a second
+TOP_ROW = 6             # the highest row a timed room uses: the time bar is
+                        # rows 0-2, and the best time's tick 3 and 4
+EXIT_HEIGHT = 28        # course.asm
 LINE_ROW = 168          # the lowest row a game room uses: the font's bottom row of
                         # cells (from 168) has its glyphs from row 172
 MAX_COURSE_ROOMS = 12   # the room selection and results screens show 12
@@ -142,6 +145,8 @@ def check(room):
         fail(f"course {room['course']!r}: not one of {', '.join(COURSES)}")
     if needs_line(room) and lowest_row(room) > LINE_ROW:
         fail(f"row {lowest_row(room)}: nothing can go below row {LINE_ROW} (the bottom line is for text)")
+    if room.get("time") and highest_row(room) < TOP_ROW:
+        fail(f"row {highest_row(room)}: nothing can go above row {TOP_ROW} (the time bar and its tick)")
     if needs_line(room) and room.get("time", 0) > MAX_TIME:
         fail(f"time: at most {MAX_TIME} seconds")
     if needs_line(room) and room["name"] != "TITLE" and len(room["name"]) > MAX_NAME:
@@ -159,6 +164,18 @@ def lowest_row(room):
     rows += [row + 1 for row, _ in room.get("bars", [])]
     rows += [room[k][0] for k in ("plate", "exit") if k in room]
     return max(rows + [room["start"][1]])
+
+
+def highest_row(room):
+    """The highest row anything in the room uses."""
+    rows = [row for row, _, _ in room.get("floors", [])]
+    rows += [row - BOX_HEIGHT for row, _, _ in room.get("boxes", [])]
+    rows += [top for top, _, _, _ in room.get("walls", [])]
+    rows += [top for _, top, _ in room.get("ropes", [])]
+    rows += [row for row, _ in room.get("bars", [])]
+    rows += [room["plate"][0] - 2] if "plate" in room else []
+    rows += [room["exit"][0] - EXIT_HEIGHT] if "exit" in room else []
+    return min(rows)
 
 
 def needs_line(room):
@@ -194,6 +211,28 @@ def label(i):
     return f"room{i}"
 
 
+def crc16(data):
+    """CRC-16/CCITT-FALSE."""
+    crc = 0xFFFF
+    for b in data:
+        crc ^= b << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021 if crc & 0x8000 else crc << 1) & 0xFFFF
+    return crc
+
+
+def room_id(room):
+    """The room's fingerprint for the saved best times: any change to it
+    (not its name) starts it afresh."""
+    return crc16(encode(room))
+
+
+def course_id(data, course):
+    """A course's, from its rooms' in order (for its best total)."""
+    ids = [room_id(r) for r in data["rooms"] if r.get("course") == course]
+    return crc16(bytes([COURSES.index(course)]) + b"".join(i.to_bytes(2, "little") for i in ids))
+
+
 def asm(data):
     rooms = data["rooms"]
     names = [room["name"] for room in rooms]
@@ -216,6 +255,7 @@ def asm(data):
     lines.append("")
     for i, course in enumerate(COURSES):
         lines.append(f"COURSE_{course.upper():9s}= {i}")
+    lines.append(f"COURSE_COUNT    = {len(COURSES)}")
     lines.append("courseLo:")
     lines += [f"    .byte   <{course}Rooms" for course in COURSES]
     lines.append("courseHi:")
@@ -240,6 +280,13 @@ def asm(data):
         lines += [f"    .byte   {op}{course}Name" for course in COURSES]
     for course in COURSES:
         lines.append(f"{course}Name:".ljust(16) + f'.byte   "{course.upper()}",0')
+    # Fingerprints, for the best times saved on disk (save.asm)
+    ids = [room_id(room) for room in rooms]
+    lines.append("roomIdLo:".ljust(16) + ".byte   " + ",".join(f"${i & 0xFF:02X}" for i in ids))
+    lines.append("roomIdHi:".ljust(16) + ".byte   " + ",".join(f"${i >> 8:02X}" for i in ids))
+    ids = [course_id(data, course) for course in COURSES]
+    lines.append("courseIdLo:".ljust(16) + ".byte   " + ",".join(f"${i & 0xFF:02X}" for i in ids))
+    lines.append("courseIdHi:".ljust(16) + ".byte   " + ",".join(f"${i >> 8:02X}" for i in ids))
     for i, room in enumerate(rooms):
         data = encode(room)
         lines.append(f"\n{label(i)}:".ljust(17) + f"; {room['name']}")

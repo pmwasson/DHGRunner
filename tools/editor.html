@@ -130,8 +130,13 @@ const MAX_BARS = 8;
 const JUMP_ROWS = (() => { let v = -PHYS.jumpSpeed, y = 0, top = 0; while (v < 0) { v += PHYS.gravity; y += v; top = Math.min(top, y); } return Math.floor(-top / 16); })();
 
 // Game rooms leave the font's bottom row of cells free for a line of text
-// (exportLevels.py: LINE_ROW, lowest_row, needs_line)
-const LINE_ROW = 168, MAX_NAME = 17, MAX_COURSE_ROOMS = 12, MAX_TIME = 99;
+// (exportLevels.py: LINE_ROW, lowest_row, needs_line, TOP_ROW, highest_row)
+const LINE_ROW = 168, MAX_NAME = 17, MAX_COURSE_ROOMS = 12, MAX_TIME = 99, TOP_ROW = 6;
+function highestRow(r) {
+  return Math.min(...(r.floors || []).map(f => f[0]), ...(r.boxes || []).map(b => b[0] - BOX_HEIGHT),
+    ...(r.walls || []).map(w => w[0]), ...(r.ropes || []).map(p => p[1]), ...(r.bars || []).map(b => b[0]),
+    ...(r.plate ? [r.plate[0] - 2] : []), ...(r.exit ? [r.exit[0] - EXIT_HEIGHT] : []));
+}
 const needsLine = r => ["tutorial", "standard", "expert"].includes(r.course) || r.name === "TITLE";
 function lowestRow(r) {
   return Math.max(r.start[1], ...(r.floors || []).map(f => f[0]), ...(r.boxes || []).map(b => b[0]),
@@ -184,6 +189,7 @@ function check(room) {
   const size = 14 + 4 * (f.length + b.length + r.length) + 5 * w.length + 3 * bars.length + 1;
   if (size > 256) out.push(`${size} bytes, more than loadRoom can read (256)`);
   if (needsLine(room) && lowestRow(room) > LINE_ROW) out.push(`row ${lowestRow(room)}: nothing can go below row ${LINE_ROW} (the bottom line is for text)`);
+  if (room.time && highestRow(room) < TOP_ROW) out.push(`row ${highestRow(room)}: nothing can go above row ${TOP_ROW} (the time bar and its tick)`);
   if (needsLine(room) && (room.time || 0) > MAX_TIME) out.push(`time: at most ${MAX_TIME} seconds`);
   if (needsLine(room) && room.name !== "TITLE" && room.name.length > MAX_NAME) out.push(`name: at most ${MAX_NAME} characters (it's shown on the bottom line)`);
   return out;

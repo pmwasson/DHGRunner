@@ -258,12 +258,14 @@ def test_font(program, labels, png):
 class Game:
     START_ON_TITLE = 0
 
-    def __init__(self, program, labels, joystick=True, flat=False):
-        """flat: one floor right across on row 121 instead of the room."""
+    def __init__(self, program, labels, joystick=True, flat=False, files=None):
+        """flat: one floor right across on row 121 instead of the room.
+        files: what's on the disk (name -> bytes), for the best times."""
         self.labels = labels
         self.lines = {}
         self.joystick = joystick
         self.m = Machine(program, 128 if joystick else 255)
+        self.m.files = {name: bytearray(data) for name, data in (files or {}).items()}
         # Always the test room, whichever room levels.json says the game plays,
         # and straight into it (TitleGame has the title screen)
         self.m.main[labels["playRoom"]] = TEST_ROOM
@@ -399,11 +401,12 @@ class Game:
             pass
 
     def changing(self):
-        """Where things change in the room in use: the time bar, the plate,
-        the exit, and the bottom line of text if the room leaves it free."""
+        """Where things change in the room in use: the time bar and the best
+        time's tick under it, the plate, the exit, and the bottom line of text
+        if the room leaves it free."""
         key = self.get("roomIndex")
         if key not in self.changed:
-            out = {(x, y) for x in range(560) for y in range(3)}
+            out = {(x, y) for x in range(560) for y in range(TICK_ROW + 2)}
             plate_row, plate_col, exit_row, exit_col = (self.get(n) for n in ("plateRow", "plateCol", "exitRow", "exitCol"))
             if plate_row:
                 out |= {(x, y) for x in range(plate_col * 7, plate_col * 7 + 14) for y in (plate_row - 2, plate_row - 1)}
@@ -575,6 +578,8 @@ def title_screen(cache=[]):
 
 PRESS_TOP = 169         # rows: the bottom of the title's box is on 168
 LINE_TOP = 170          # line.asm: the bottom line of text is cleared from here
+TICK_ROW = 3            # course.asm: the best time's tick, 2 rows under the time bar
+TIMES_FILE = "RUNNER.DATA"      # save.asm: the best times
 
 
 def title_pixels(cache={}):
@@ -1601,11 +1606,23 @@ def picture(game, exit_open, plate_down, bar):
                         int(game.x), int(game.y), game.get("facing") != 0)
 
 
+def tick_pixels(game):
+    """The best time's tick under the time bar: where the bar ends after the
+    room's best time (course.asm's setTick)."""
+    labels, m = game.labels, game.m
+    room = game.get("roomIndex")
+    best = m.main[labels["bestLo"] + room] + 256 * m.main[labels["bestHi"] + room]
+    if not m.word(labels["timeFrames"]) or best == 0xFFFF:
+        return set()
+    x = max(0, 559 - (best * m.word(labels["barSpeed"]) >> 8))
+    return {(x, TICK_ROW), (x, TICK_ROW + 1)}
+
+
 def check_picture(game, where, bar=None):
     """He must have been still for a few frames."""
     if bar is None:
         bar = game.get("barCols") * 7 + game.get("barPixels")
-    want = picture(game, bool(game.get("exitOpen")), int(game.get("plateDown") != 0), bar)
+    want = picture(game, bool(game.get("exitOpen")), int(game.get("plateDown") != 0), bar) | tick_pixels(game)
     for _ in range(2):                              # both pages
         got = game.m.pixels(1 + game.m.page2)
         wrong = {p for p in got ^ want if p[1] > 2 or not game.get("timerOn")}
@@ -2318,13 +2335,135 @@ def test_menu(program, labels, png):
     print("menu: the room selection through the courses, practice and its line, the test course, the controls, QUIT")
 
 
+def test_save(program, labels):
+    """The best times on disk: none at first, saved when a screen opens, read
+    back at the start (records for nothing dropped), a short file ignored, a
+    write-protected disk; and the tick under the time bar."""
+    import copy
+    names = [room["name"] for room in ROOMS]
+    level = names.index("LEVEL 1")
+    room = copy.deepcopy(ROOMS[level])
+    room["exit"] = [room["start"][1], 20]        # on the bottom floor, past the plate
+    prog = with_room(program, labels, room, level)
+    at = labels["standardRooms"] - 0x6000
+    prog[at:at + 2] = bytes([level, 0xFF])
+    standard = el.COURSES.index("standard")
+    m_word = lambda game, lo, hi, i: game.m.main[labels[lo] + i] + 256 * game.m.main[labels[hi] + i]
+    room_ids = lambda game: [m_word(game, "roomIdLo", "roomIdHi", i) for i in range(len(ROOMS))]
+    course_ids = lambda game: [m_word(game, "courseIdLo", "courseIdHi", i) for i in range(len(el.COURSES))]
+
+    def bests(game):
+        return ([m_word(game, "bestLo", "bestHi", i) for i in range(len(ROOMS))],
+                [m_word(game, "courseBestLo", "courseBestHi", i) for i in range(len(el.COURSES))])
+
+    def times_file(game):
+        """What the file should hold for the best times in memory."""
+        rooms, courses = bests(game)
+        records = [(i, t) for i, t in zip(room_ids(game) + course_ids(game), rooms + courses) if t != 0xFFFF]
+        return bytes([len(records)]) + b"".join(struct.pack("<HH", i, t) for i, t in records)
+
+    def tick(game, page):
+        return {p for p in game.m.pixels(page) if TICK_ROW <= p[1] < TICK_ROW + 3}
+
+    def tick_at(game, best):
+        assert bests(game)[0][level] == best
+        return tick_pixels(game)
+
+    def play(game):
+        """From the menu: STANDARD, to the exit, the results, and back to the
+        menu. Returns the room's time."""
+        game.leave_screen(KEY_RETURN)
+        game.skip(len(f"1 {room['name']}") * 4 + 12)   # (the line typed out)
+        game.hold(1, True)
+        for _ in game.frames(200):
+            if game.get("roomDone"):
+                break
+        assert game.get("roomDone"), "never reached the exit"
+        game.hold(0)
+        game.skip(2)
+        t = game.get("runLo") + 256 * game.get("runHi")
+        best = bests(game)[0][level]
+        assert tick(game, 1) == tick(game, 2) == tick_at(game, best), "the tick, after the exit"
+        game.run_until(lambda: game.pc == labels["resultsScreen"])
+        game.screen()
+        game.screen(KEY_SPACE)
+        return t
+
+    # The fingerprints are exportLevels.py's
+    game = TitleGame(prog, labels)
+    assert room_ids(game) == [el.room_id(r) for r in ROOMS], "the rooms' fingerprints"
+    assert course_ids(game) == [el.course_id({"rooms": ROOMS}, c) for c in el.COURSES], "the courses'"
+    # No file: nothing kept, no tick, and the times are saved as a screen opens
+    assert game.m.mli_calls == [("open", TIMES_FILE)] and not game.m.files
+    assert bests(game) == ([0xFFFF] * len(ROOMS), [0xFFFF] * len(el.COURSES))
+    game.skip(10)
+    game.screen(0xC1)
+    assert not game.m.files, "saved with nothing to save"
+    game.leave_screen(KEY_RETURN)
+    game.skip(4)
+    assert not tick(game, 1) and not tick(game, 2), "a tick with no best time"
+    game.screen(KEY_ESC)
+    t = play(game)
+    rooms, courses = bests(game)
+    assert rooms[level] == t and courses[standard] == t, (t, rooms, courses, el.COURSES)
+    assert bytes(game.m.files[TIMES_FILE]) == times_file(game), "the file"
+    assert not game.m.open_files, "a file left open"
+    calls = len(game.m.mli_calls)
+    game.screen(KEY_DOWN)
+    game.screen(KEY_RETURN)                     # the room selection
+    assert len(game.m.mli_calls) == calls, "saved again with nothing new"
+
+    # Read back, with a record for a room that's gone, which goes at the next save
+    gone = bytes(game.m.files[TIMES_FILE])
+    gone = bytes([gone[0] + 1]) + gone[1:] + struct.pack("<HH", (room_ids(game)[level] + 1) & 0xFFFF, 77)
+    game = TitleGame(prog, labels, files={TIMES_FILE: gone})
+    assert bests(game) == (rooms, courses), "the times read back"
+    game.skip(10)
+    game.screen(0xC1)
+    game.leave_screen(KEY_RETURN)
+    game.skip(6)
+    assert tick(game, 1) == tick(game, 2) == tick_at(game, t), "the tick from the file"
+    # A better time moves it, and is saved
+    game.m.main[labels["bestLo"] + level], game.m.main[labels["bestHi"] + level] = 255, 0
+    game.screen(KEY_ESC)
+    game.m.main[labels["timesDirty"]] = 0       # (the change above wasn't one)
+    rooms[level] = 255
+    calls = len(game.m.mli_calls)
+    game.screen(KEY_DOWN)
+    assert len(game.m.mli_calls) == calls
+    game.screen(KEY_UP)
+    t2 = play(game)
+    assert t2 == t and bests(game)[0][level] == t
+    assert bytes(game.m.files[TIMES_FILE]) == times_file(game), "the file, after a better time"
+    assert len(game.m.files[TIMES_FILE]) == len(gone) - 4, "the gone room's record wasn't dropped"
+
+    # A short file is ignored
+    game = TitleGame(prog, labels, files={TIMES_FILE: gone[:-4]})
+    assert bests(game) == ([0xFFFF] * len(ROOMS), [0xFFFF] * len(el.COURSES)), "a short file was read"
+    # A write-protected disk: nothing saved, and it carries on
+    game = TitleGame(prog, labels)
+    game.m.write_protected = True
+    game.skip(10)
+    game.screen(0xC1)
+    play(game)
+    assert not game.m.files and not game.m.open_files and not game.get("timesDirty")
+    assert game.m.pixels(1) == menu_pixels(1), "the menu after a failed save"
+    # Quitting saves
+    game = TitleGame(prog, labels)
+    game.m.main[labels["bestLo"] + level], game.m.main[labels["bestHi"] + level] = 99, 0
+    game.m.main[labels["timesDirty"]] = 0x80
+    game.check_quit()
+    assert bytes(game.m.files[TIMES_FILE]) == times_file(game), "quitting didn't save"
+    print(f"save: the file ({len(gone) - 4} bytes), read back, a short file, write-protected, quitting; the tick")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Test the game in a simulated Apple IIe")
-    parser.add_argument("tests", nargs="*", metavar="draw font viewer play room course reach title menu")
+    parser.add_argument("tests", nargs="*", metavar="draw font viewer play room course reach title menu save")
     parser.add_argument("--png", type=Path, help="folder to save pictures in")
     args = parser.parse_args()
-    if set(args.tests) - {"draw", "font", "viewer", "play", "room", "course", "reach", "title", "menu"}:
-        parser.error("the tests are draw, font, viewer, play, room, course, reach, title and menu")
+    if set(args.tests) - {"draw", "font", "viewer", "play", "room", "course", "reach", "title", "menu", "save"}:
+        parser.error("the tests are draw, font, viewer, play, room, course, reach, title, menu and save")
     if args.png:
         args.png.mkdir(parents=True, exist_ok=True)
     program, labels = assemble()
@@ -2347,6 +2486,8 @@ def main():
         test_title(program, labels, args.png)
     if not args.tests or "menu" in args.tests:
         test_menu(program, labels, args.png)
+    if not args.tests or "save" in args.tests:
+        test_save(program, labels)
     print("all passed")
 
 

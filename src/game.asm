@@ -82,6 +82,7 @@ MACHINE_IIGS    = 2
     jsr     detectJoystick
     sta     CLR80COL            ; use RAMRD/RAMWRT for aux memory
     jsr     copyToAux
+    jsr     loadTimes           ; the best times on disk (save.asm)
 
     bit     startOnTitle
     bpl     :+
@@ -468,6 +469,7 @@ TITLE_CELLS     = 20
 ; Back to text and color, exit to ProDOS
 ;-----------------------------------------------------------------------------
 .proc   quit
+    jsr     saveTimes           ; (save.asm)
     lda     machineType
     cmp     #MACHINE_IIGS
     bne     :+
@@ -1294,4 +1296,5 @@ rowHi:
 .include "line.asm"
 .include "play.asm"
 .include "menu.asm"
+.include "save.asm"
 .include "draw.asm"

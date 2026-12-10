@@ -209,6 +209,9 @@ cheering:
     sta     bestLo,x
     lda     num+1
     sta     bestHi,x
+    lda     #$80
+    sta     timesDirty          ; (save.asm)
+    jsr     setTick             ; the tick moves to it (course.asm)
     ldy     #$80
 :
     lda     playMode
