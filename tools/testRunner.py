@@ -17,6 +17,7 @@ Usage, from anywhere:
     python3 tools/testRunner.py play --png DIR  # also save pictures
 """
 import argparse
+import json
 import random
 import re
 import struct
@@ -47,6 +48,8 @@ MAX_FLOORS, ROOM_RAM = 32, 0x0800
 FLOOR_ROW, FLOOR_FIRST, FLOOR_LAST, FLOOR_BASE = (ROOM_RAM + (MAX_FLOORS + 1 + MAX_FLOORS * (k - 1) if k else 0)
                                                   for k in range(4))
 ROPES = ROOM_RAM + MAX_FLOORS + 1 + MAX_FLOORS * 13
+MAX_ROPES, ROPE_SIZE, LBAR_SIZE = 8, 9, 6
+LBARS = ROPES + (MAX_ROPES + 1) * ROPE_SIZE             # bar.asm's records
 # Where things change: checked by test_course, ignored by the others
 CHANGING = ({(x, y) for x in range(560) for y in range(3)} |
             {(x, y) for x in range(PLATE_X, PLATE_X + 14) for y in (PLATE_ROW - 2, PLATE_ROW - 1)} |
@@ -312,6 +315,14 @@ class Game:
             a += 9
         return out
 
+    def bars(self):
+        """(row, column) of each bar."""
+        a, out = LBARS, []
+        while self.m.main[a]:
+            out.append((self.m.main[a], self.m.main[a + 1]))
+            a += LBAR_SIZE
+        return out
+
     def floor_pixels(self):
         first = self.get("roomIndex")
         if first not in self.lines:
@@ -324,6 +335,8 @@ class Game:
                 lines |= {(x, y) for x, top, bottom in self.ropes()
                           for y in range(top, bottom + 1)}
                 lines |= {(x + i, top - 1) for x, top, _ in self.ropes() for i in range(-3, 4)}
+                for row, col in self.bars():
+                    lines |= {(col * 7 + i, row) for i in range(7)} | {(col * 7, row + 1), (col * 7 + 6, row + 1)}
             self.lines[first] = lines
         return self.lines[first]
 
@@ -1703,6 +1716,97 @@ def test_reach(program, labels):
             game.skip(1)
         assert (game.y == 149 - rows) == lands, f"standing jump to a floor {rows} rows up: on row {game.y + 1}"
     print("reach: the jumps and falls match the editor's, and he jumps onto floors 16 rows up")
+    test_lache(program, labels, text, phys)
+
+
+def test_lache(program, labels, text, phys):
+    """Bars: the catch, the three releases and the drop against the editor's
+    LACHE (and the poses), down to pass one, and a chain of two."""
+    lache = re.search(r"const LACHE = (\{.*?\]\});", text, re.S).group(1)
+    lache = json.loads(re.sub(r"(\w+):", r'"\1":', lache))
+    # The poses agree: his hand from the root at Catch and at each release step
+    offsets = [ep.bake(MOVES["lache"], f)[2]["n_hand"] for f in MOVES["lache"]["frames"]]
+    assert offsets[0] == (lache["catchX"], -lache["catchY"]), offsets[0]
+    for step, rel in enumerate(lache["release"], 1):
+        assert (rel["x"], rel["y"]) == (-offsets[step][0], -offsets[step][1]), (step, rel, offsets[step])
+
+    floor_row, bar_row, bar_col = 150, 108, 17
+    bar_x = bar_col * 7 + 3
+    start_x = bar_x - lache["catchX"]
+
+    def game(bars, down=False):
+        room = {"name": "BARS", "start": [start_x, floor_row, 1],
+                "floors": [[floor_row, 0, 40], [184, 0, 79]], "bars": bars}
+        g = room_game(program, labels, room)
+        if down:
+            g.hold(0, up=-1)
+        return g
+
+    def run(g, presses, frames=140):
+        """Jump straight up; press when at these steps of the swing, one per
+        catch. Each frame's (move, step, x, y)."""
+        out, presses, caught = [], list(presses), 0
+        for i in range(frames):
+            in_swing = g.move == "lache"
+            want = presses[0] if presses and in_swing else None
+            g.m.button0 = int(i == 2 or (want is not None and g.get("stepIndex") == want))
+            if g.m.button0 and in_swing:
+                presses.pop(0)
+            g.skip(1)
+            out.append((g.move, g.get("stepIndex"), g.x, g.y))
+        return out
+
+    def model(rel, frames):
+        """(dx, dy) each frame after letting go, as flightFrom has it."""
+        v, out = -rel["up"], []
+        for _ in range(frames):
+            if v < phys["maxFall"]:
+                v += phys["gravity"]
+            out.append((rel["fwd"] / 16, v / 16))
+        return out
+
+    # The catch: from a standing jump, his hips just where the editor puts them
+    path = run(game([[bar_row, bar_col]]), [])
+    catch = next(p for p in path if p[0] == "lache")
+    assert catch[2:] == (bar_x - lache["catchX"], bar_row + lache["catchY"]), catch
+    # No press: he swings back and drops, and doesn't catch it again
+    moves = [m for k, (m, *_) in enumerate(path) if k == 0 or path[k - 1][0] != m]
+    assert moves[moves.index("lache"):] == ["lache", "letgo", "fall", "land", "stand"], moves
+
+    # Each release: from where the poses leave him, on the editor's arc
+    for step, rel in enumerate(lache["release"], 1):
+        path = run(game([[bar_row, bar_col]]), [step])
+        k = next(k for k, p in enumerate(path) if p[0] == "letgo")
+        assert path[k - 1][:2] == ("lache", step), path[k - 1]
+        assert path[k - 1][2:] == (bar_x + rel["x"], bar_row + rel["y"]), (rel, path[k - 1])
+        air = [p for p in path[k - 1:] if p[0] in ("lache", "letgo", "fall")]
+        got = [(b[2] - a[2], b[3] - a[3]) for a, b in zip(air, air[1:])]
+        assert got == model(rel, len(got)), f"{rel['name']}: {got[:4]}... in the game, {model(rel, 4)}... in the editor"
+
+    # Down held: no catch
+    path = run(game([[bar_row, bar_col]], down=True), [], 60)
+    assert "lache" not in {p[0] for p in path}
+
+    # A chain: a second bar where the on-time arc meets it (as flightFrom finds it)
+    on_time = lache["release"][1]
+    x, y, v, second = (bar_x + on_time["x"]) * 16, (bar_row + on_time["y"]) * 16, -on_time["up"], None
+    for _ in range(60):
+        prev_y = y
+        x += on_time["fwd"]
+        if v < phys["maxFall"]:
+            v += phys["gravity"]
+        y += v
+        hy = (bar_row + lache["catchY"]) * 16
+        if v > 0 and prev_y < hy <= y:              # coming down through the catch height
+            second = round((x / 16 + lache["catchX"] - 3) / 7)
+            break
+    chain = game([[bar_row, bar_col], [bar_row, second]])
+    path = run(chain, [2, 2], 200)
+    chain.check_speed()
+    moves = [m for k, (m, *_) in enumerate(path) if k == 0 or path[k - 1][0] != m]
+    assert moves.count("lache") == 2, (second, moves)
+    print(f"reach: bars caught where the editor says, the three releases on its arcs, a chain of two "
+          f"(columns {bar_col} and {second}), and down passes them")
 
 
 def main():

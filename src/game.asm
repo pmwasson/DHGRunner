@@ -461,6 +461,10 @@ quitParams:
     bcc     notHanging
     rts                         ; hanging still, or let go
 notHanging:
+    cmp     #MOVE_LACHE         ; on a bar: a press lets go
+    bne     notSwinging
+    jsr     swing
+notSwinging:
     jsr     moveVault
     jsr     moveWallRun
 :
@@ -538,6 +542,8 @@ moveY:
     cmp     #MOVE_CLIMB         ; up the wall: the steps go where they go
     beq     moveDown
     cmp     #MOVE_MANTLE
+    beq     moveDown
+    cmp     #MOVE_LACHE         ; and round the bar
     beq     moveDown
     jsr     checkSides
     jsr     checkEdges
@@ -1219,6 +1225,7 @@ rowHi:
 .include "room.asm"
 .include "rope.asm"
 .include "ledge.asm"
+.include "bar.asm"
 .include "course.asm"
 .include "font.asm"
 .include "fontData.asm"

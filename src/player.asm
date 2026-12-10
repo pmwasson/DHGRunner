@@ -99,6 +99,8 @@ DIR_BACK        = 2
 
 ; Put him at the room's start, standing on the floor there
 .proc   toStart
+    lda     #$ff
+    sta     lastBar
     lda     roomStartX
     sta     runnerX
     lda     roomStartX+1
@@ -295,6 +297,8 @@ back:
 :
     bit     dropState
     bpl     :+
+    jsr     tryBar
+    bcs     keep
     lda     #GRAB_AIR
     jsr     tryGrab
     bcs     keep
@@ -611,6 +615,8 @@ done:
 ; still held, or else stops there
 ;-----------------------------------------------------------------------------
 .proc   landed
+    lda     #$ff                ; bars can be caught again
+    sta     lastBar
     lda     #DROP_NONE
     sta     dropState
     sta     ledgeJump
@@ -756,6 +762,8 @@ no:
 .proc   moveEnded
     bit     dropState
     bmi     falling
+    cpx     #MOVE_LACHE         ; swung back with no press
+    jeq     dropOff
     cpx     #MOVE_TURN
     beq     turned
     cpx     #MOVE_PIVOT

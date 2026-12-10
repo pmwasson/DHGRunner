@@ -13,7 +13,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 - `tools/levels.json` is the source of truth for rooms (the viewer's and the test room so far), and `tools/exportLevels.py`
   checks them and writes `build/levelData.asm` (see Level format).
 - `tools/poses.json` is the source of truth for animation: bone lengths and every frame's joint angles
-  and placement for all 23 moves (117 frames).
+  and placement for all 24 moves (123 frames).
 - `tools/skeleton.py` is reference forward kinematics in Python. It reads `poses.json` and gives joint
   positions, matching the preview exactly (checked to 1e-14 on every frame). Start the exporter from it.
 - `tools/preview.html` is the interactive preview (open in a browser): plays every move in DHR mono at
@@ -22,7 +22,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `tools/testRunner.py` assembles the game and tests it in a simulated IIe (`tools/sim6502.py`): drawing against a
-  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), and reach (the jumps against the editor's model). No disk image or emulator needed.
+  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), and reach (the jumps and the lache against the editor's model). No disk image or emulator needed.
   The whole run takes about 6 minutes (room about 3.5, draw, viewer and play under a minute each). The simulator runs about 5 times
   faster than a real IIe, and skips the wait for the vertical blank when no sound is playing (`vblWaitIIe`), which doubles that. Run it after changing code
   or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room`, `course` or `reach`; `--png DIR` saves pictures).
@@ -35,6 +35,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 - `src/sound.asm` is the sound effects.
 - `src/rope.asm` is hanging ropes: grabbing, climbing, sliding and leaping off.
 - `src/ledge.asm` is ledges (the top corners of walls): grabbing, hanging, letting go, climbing up, and the wall run.
+- `src/bar.asm` is bars (the lache): drawing them, catching one, the swing and the three releases.
 - `src/course.asm` is the course: the start plate, the timer bar and the exit.
 - `src/font.asm` is the font for titles, menus and the controls screen (see Font). Its glyphs are in `tools/font.py`, which writes
   `build/fontData.asm` (`--asm`) and pictures (`--png`, `--styles`).
@@ -52,7 +53,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 
 ## Memory map
 
-- $0800-$1FFF free in both banks, except main $0800-$0A11: the room in use (`loadRoom`'s arrays and ropes).
+- $0800-$1FFF free in both banks, except main $0800-$0A47: the room in use (`loadRoom`'s arrays, ropes and bars).
   $2000-$5FFF DHGR pages 1 and 2 (both banks).
 - $6000-$BAFF main: the program, starting with the `MIRROR` segment (`draw.asm`, whose first instruction is `jmp main`).
 - Aux: `copyToAux` copies `MIRROR` to the same addresses, $6000 up. It must end below $8000 (the linker checks).
@@ -98,7 +99,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 - `dx`: sideways offset for one-shot moves that cross an obstacle.
 - `hold`: how many ticks to show the frame (2 or 3 on crouches, hangs, apexes).
 
-## Moves (23 animations, 117 frames, 72 different poses)
+## Moves (24 animations, 123 frames, 78 different poses)
 
 | Key | Move | Frames | Notes |
 |---|---|---|---|
@@ -124,6 +125,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 | stop | Stop | 2 | From a run: the turnaround's Brake, then Stand |
 | pivot | Pivot | 1 | Turning round from a stand or walk: the turnaround's front-on frame. `facing` flips when it ends |
 | rland | Running land | 1 | Running jump's Land, then straight into the run's Down with the front foot staying put |
+| lache | Lache | 6 | Caught on a bar, one swing through: Catch, Under, Sweep, Top, then Under and Swing back with no press (see Lache). Arms 1.3 times long |
 | cheer | Cheer | 10 | At the exit, front-on: elbows out, fists pumped up over his head and down 3 times (the user's idea), bouncing; starts and ends on Idle 1's Stand |
 
 All frames were checked: no limb goes into a wall or box, below the ground (outside a pit), or off screen.
@@ -156,7 +158,7 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 - Facing left (`facing` = $FF): `prepareFrame` negates each x offset with an EOR, and the + 1 goes into `anchorMod` once.
   `animate` subtracts dx instead of adding it. The turnaround's last frames are already stored facing the other way,
   so `facing` flips when the move **ends**, not partway through.
-- Total: 72 poses and 117 steps, about 2.6K. The two dropped moves, kept for the viewer, use 9 poses no other move
+- Total: 78 poses and 123 steps, about 2.8K. The two dropped moves, kept for the viewer, use 9 poses no other move
   does (rope traverse 5, slide 4): leaving them out of the game is the first way to make room if poses run short. At most 85 poses (`findPose` multiplies by 27 with a byte for pose * 3).
 - The exporter writes finished endpoints (no baking at level start: one character only).
 - The root (anchor) is x at the hip, y on the floor. Pinned poses and poses in the air (`free: true`, or `air` in a one-shot
@@ -289,27 +291,38 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   other side, jump lets go, or leaps that way with left/right held. He stops at both ends. Sliding onto a floor gets him off.
 - He can climb until his feet are 25 to 32 rows below the top, so a floor to leap to can be about that far down.
 
-### Lache (planned: the user's idea)
+### Lache (built: the user's idea)
 
 - Swinging on a **fixed bar** (nothing moves; row and column in the room, 3 bytes). Drawn one byte wide (7 pixels,
   like a rope's top) with **end caps**, a pixel under each end (the user's choice), so it looks like a bar in two brackets
-  and not a floor (floors are at least 2 columns).
-  and letting go to fly across a gap wider than a running jump can (aim for about 80-100 pixels against its 46).
+  and not a floor (floors are at least 2 columns). He lets go to fly across a gap wider than a running jump can. Bars
+  are `"bars": [[row, column]]` in a room, from row `BAR_MIN_ROW` (34) down: a late release takes his head about 29 rows
+  above the bar, and he mustn't reach the time bar. At most 8. `lbars`, `LBAR_*` in the code (the time bar has `bar*`).
 - **Catching is automatic:** a jump or running jump that brings his hands within a few pixels of a bar catches it,
   checked in every fall like ropes and ledges. **Down held: no catch**, so he drops past a bar to a floor below.
 - **One swing straight through**, a one-shot move like the vault, then `letgo` and `fall`. No hanging on the bar and
-  no climbing. **Frames drawn and approved** (the user: "keep it as is"), in `preview.html` only so far (`lache`, not yet
-  in `poses.json`): Catch (hand sound), Under (early release), Sweep (on time), Top (late, hold 2), then for no press
+  no climbing. **Frames drawn and approved** (the user: "keep it as is"): Catch (hand sound), Under (early release),
+  Sweep (on time), Top (late, hold 2), then for no press
   Under and Swing back. Each is one swing angle: hands pinned to the bar, body along the angle, arms 20 degrees in front
   of it and drawn 1.3 times long (as on the rope traverse) so they show clear of the head. 6 new poses (78 of 85).
-- **Jump releases, and its timing sets the arc** (the skill, chosen over automatic release, which played itself): a few
-  release points along the swing, each with a **fixed arc**: early = low and short, on time = long, late = high and
-  short. **No press: he swings back and drops** below the bar, costing time (no dying, as everywhere).
+- **Catching** (`tryBar`, first in the air, before ropes and ledges): when his hips are within `LBAR_REACH` (8 pixels)
+  across and `LBAR_NEAR` (3 rows) up or down of where Catch puts them (`CATCH_X` 21 pixels behind the bar's middle pixel,
+  `CATCH_Y` 25 rows below), or went past that height since the last game frame (like ledges), he snaps there at Catch.
+  The steps' own motion then keeps his hands on the bar. A standing jump catches a bar about 41 rows above the floor.
+- **Jump releases, and its timing sets the arc** (the skill, chosen over automatic release, which played itself): a press
+  at Under, Sweep or Top (`swing`; one at Catch waits for Under) lets go with `releaseUp` and `releaseForward` for that
+  step, then Let go and the normal fall. Early (16 up, 56 forward, in 1/16 a game frame) is low and short, on time (40, 64)
+  goes about 96 pixels past the bar, late (56, 24) high and short. The jump sound plays. **No press: he swings back and
+  drops** (`dropOff`), costing time (no dying, as everywhere). The bar he let go of (`lastBar`) can't be caught again
+  until he lands.
 - **Chains:** after the release he's in the normal fall, so a bar on the arc is caught and swung through again, and
-  a row of bars is a rhythm (catch, press, catch, press). Sound: hand on each catch.
-- **Editor:** bars as an element, and the reach preview draws each release arc (all of early, on time and late)
-  from each bar, outlining the bar or floor it reaches, so chains can be designed exactly. The arcs come from the
-  game's constants, checked by `testRunner.py reach` like the jumps.
+  a row of bars is a rhythm (catch, press, catch, press). Sound: hand on each catch. Bars at the same height chain
+  on time 16 columns apart (the test).
+- **Editor:** the Bar tool (`L`), and the reach preview draws all three releases from the selected bar both ways
+  (left dimmer), outlining the bar or floor each reaches; jump arcs show catches too. `LACHE` in `editor.html` has the
+  catch, the releases' starting points and speeds; `testRunner.py reach` checks them against the poses and the game
+  (the catch from a jump, each release frame by frame, the drop, down passing a bar, and a chain of two).
+- **Not yet:** a room with bars (the test room has none, so the other tests are unchanged).
 - **Tutorial:** a room for it ("PRESS [ AT THE TOP OF THE SWING").
 
 ## Falling (decided)
@@ -414,11 +427,11 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   the running jump goes 2 pixels a game frame, 46 back down to its own row. Arcs start with his hips at the end; a late
   jump (4 frames after running off) goes about 8 pixels further and 1 1/2 rows lower. Still to come: the time bar.
 - **Level format (built):** `tools/levels.json` has each room: start (x, floor row, facing), plate, exit, time (seconds),
-  boxes, floors, walls and ropes. `exportLevels.py` checks the rules (columns and rows in range, boxes 2 columns, floors at
+  boxes, floors, walls, ropes and bars. `exportLevels.py` checks the rules (columns and rows in range, boxes 2 columns, floors at
   least 2, walls taller than boxes, no floor across a wall's side, the bottom floor right across, start on a floor, at most 32 floors and
-  8 ropes, a course room has a plate, exit and time, the bar loses under a column a game frame, under 256 bytes) and
+  8 ropes and 8 bars (from row 34), a course room has a plate, exit and time, the bar loses under a column a game frame, under 256 bytes) and
   writes each room compact: a 13-byte header (start x 12.4, row, facing; plate; exit; time in game frames; bar speed),
-  then 4 or 5 bytes an element (boxes, floors, walls, ropes in that order), then 0. The test room is 78 bytes.
+  then 3 to 5 bytes an element (boxes, floors, walls, ropes, bars in that order), then 0. The test room is 78 bytes.
   `loadRoom` unpacks one into main $0800 up: **parallel arrays** for floors, boxes and walls (`floorRow`, `floorTopLo`,
   ... indexed by X, stepped with `inx`, ending with a row of 0; this lifted the old 18-entry limit), and rope records.
   The viewer's two lines are a room too (`ROOM_VIEWER`), loaded by Tab; `playRoom` is the room to play: `ROOM_PLAY`, from `"play"` in `levels.json` (the test room), until there are menus.

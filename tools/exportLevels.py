@@ -15,13 +15,14 @@ A room is a header, then its elements, then 0:
     .byte   ROOM_FLOOR, row, first, last
     .byte   ROOM_WALL, top, base, first, last
     .byte   ROOM_ROPE, column, top, bottom
+    .byte   ROOM_BAR, row, column               a lache bar (bar.asm)
 
 Rooms belong to a course ("course": test, tutorial, standard or expert; the
 viewer's has none), played in the order they're in the file. courseLo/Hi
 point at each course's list of room numbers, ending with $FF.
 
 Boxes come first, then floors, then walls (so he stands on a floor along a
-wall's top, not the wall), then ropes.
+wall's top, not the wall), then ropes, then bars.
 """
 import json
 import sys
@@ -29,7 +30,10 @@ from pathlib import Path
 
 LEVELS = Path(__file__).with_name("levels.json")
 
-ROOM_FLOOR, ROOM_BOX, ROOM_WALL, ROOM_ROPE = 1, 2, 3, 4
+ROOM_FLOOR, ROOM_BOX, ROOM_WALL, ROOM_ROPE, ROOM_BAR = 1, 2, 3, 4, 5
+MAX_BARS = 8            # bar.asm (MAX_LBARS)
+BAR_MIN_ROW = 34        # a late release takes his head about 29 rows above a bar,
+                        # and he mustn't reach the time bar (rows 0-2)
 MAX_FLOORS = 32         # room.asm: floors, boxes and walls together
 MAX_ROPES = 8           # rope.asm
 BOX_HEIGHT = 6          # room.asm
@@ -99,6 +103,14 @@ def check(room):
         fail(f"more than {MAX_FLOORS} floors, boxes and walls")
     if len(ropes) > MAX_ROPES:
         fail(f"more than {MAX_ROPES} ropes")
+    bars = room.get("bars", [])
+    for bar in bars:
+        if not 0 <= bar[1] < COLUMNS:
+            fail(f"bar {bar}: column")
+        if not BAR_MIN_ROW <= bar[0] < 191:
+            fail(f"bar {bar}: row (from {BAR_MIN_ROW}: a late release would reach the time bar)")
+    if len(bars) > MAX_BARS:
+        fail(f"more than {MAX_BARS} bars")
     if not floors:
         fail("no floors")
     bottom = max(row for row, _, _ in floors)
@@ -134,7 +146,7 @@ def encode(room):
     out += list(room.get("plate", (0, 0))) + list(room.get("exit", (0, 0)))
     out += word(seconds * FRAMES) + word(bar_speed(seconds) if seconds else 0)
     for kind, key in ((ROOM_BOX, "boxes"), (ROOM_FLOOR, "floors"), (ROOM_WALL, "walls"),
-                      (ROOM_ROPE, "ropes")):
+                      (ROOM_ROPE, "ropes"), (ROOM_BAR, "bars")):
         for item in room.get(key, []):
             out += [kind] + list(item)
     out.append(0)

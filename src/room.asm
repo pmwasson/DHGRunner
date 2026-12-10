@@ -46,7 +46,8 @@ floorWalkLeftHi = floorWalkLeftLo+MAX_FLOORS
 floorWalkRightLo= floorWalkLeftHi+MAX_FLOORS
 floorWalkRightHi= floorWalkRightLo+MAX_FLOORS
 ropes           = floorWalkRightHi+MAX_FLOORS
-ROOM_RAM_END    = ropes+(MAX_ROPES+1)*ROPE_SIZE
+lbars           = ropes+(MAX_ROPES+1)*ROPE_SIZE ; bar.asm's records
+ROOM_RAM_END    = lbars+(MAX_LBARS+1)*LBAR_SIZE
 .assert ROOM_RAM_END <= $2000, error, "the room doesn't fit below the screen"
 
 ; Elements in the level data (exportLevels.py)
@@ -54,6 +55,7 @@ ROOM_FLOOR      = 1
 ROOM_BOX        = 2
 ROOM_WALL       = 3
 ROOM_ROPE       = 4
+ROOM_BAR        = 5
 
 ; Compare two 12.4 values: carry set if first >= second. Changes A
 .macro  Compare16 first, second
@@ -112,6 +114,7 @@ ROOM_ROPE       = 4
     bit     playing
     bpl     viewer
     jsr     drawRopes
+    jsr     drawLBars
     lda     #$80                ; all of it
     sta     exitAll
     jsr     drawExit
@@ -527,6 +530,7 @@ left:
     bne     :-
     lda     #0
     sta     ropeOffset
+    sta     lbarOffset
     ldx     #0                  ; floors so far
 
 elementLoop:
@@ -540,11 +544,15 @@ elementLoop:
     beq     wall
     cmp     #ROOM_ROPE
     jeq     rope
+    cmp     #ROOM_BAR
+    jeq     bar
     ; The end
     lda     #0
     sta     floorRow,x
     ldx     ropeOffset
     sta     ropes+ROPE_BOTTOM,x
+    ldx     lbarOffset
+    sta     lbars+LBAR_ROW,x
     jmp     loadCourse          ; tail call
 
 floor:
@@ -647,6 +655,34 @@ rope:
     clc
     adc     #ROPE_SIZE
     sta     ropeOffset
+    ldx     floorCount
+    jmp     elementLoop
+
+bar:
+    stx     floorCount
+    ldx     lbarOffset
+    lda     (roomPtr),y         ; row
+    iny
+    sta     lbars+LBAR_ROW,x
+    jsr     rowTo124
+    sta     lbars+LBAR_Y+1,x
+    lda     tempZP
+    sta     lbars+LBAR_Y,x
+    lda     (roomPtr),y         ; column: his hands on the middle pixel
+    iny
+    sta     lbars+LBAR_COL,x
+    jsr     times112
+    clc
+    lda     t112
+    adc     #3*16
+    sta     lbars+LBAR_X,x
+    lda     t112+1
+    adc     #0
+    sta     lbars+LBAR_X+1,x
+    txa
+    clc
+    adc     #LBAR_SIZE
+    sta     lbarOffset
     ldx     floorCount
     jmp     elementLoop
 
@@ -770,6 +806,7 @@ roomIndex:      .byte   0               ; loadRoom: the room in use
 ropeOffset:     .byte   0
 floorCount:     .byte   0
 endMargin:      .byte   0
+lbarOffset:      .byte   0               ; loadRoom
 endL:           .word   0               ; a floor's column ends
 endR:           .word   0
 t112:           .word   0               ; times112

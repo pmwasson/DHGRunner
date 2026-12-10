@@ -76,7 +76,7 @@ textarea{width:100%;min-height:60px;font:13px Inter,sans-serif;background:#22262
       <div class="panel">
         <h2>Keys</h2>
         <p class="note">
-          <kbd>V</kbd> select, <kbd>F</kbd> floor, <kbd>B</kbd> box, <kbd>W</kbd> wall, <kbd>R</kbd> rope,
+          <kbd>V</kbd> select, <kbd>F</kbd> floor, <kbd>B</kbd> box, <kbd>W</kbd> wall, <kbd>R</kbd> rope, <kbd>L</kbd> bar,
           <kbd>P</kbd> plate, <kbd>E</kbd> exit, <kbd>S</kbd> start, <kbd>G</kbd> grid, <kbd>J</kbd> reach.<br>
           Selected: arrows move it (a column, or a row; <kbd>Shift</kbd> 8 rows), <kbd>Delete</kbd> removes it.
           Drag an end of a floor, wall or rope to stretch it.<br>
@@ -118,6 +118,14 @@ const MANTLE_MIN = 10, LEDGE_MIN = 27, LEDGE_MAX = 42, WALLRUN_MAX = 48;
 // his hips go toward the screen's sides (player.asm). testRunner.py reach checks these
 // against the game, measured frame by frame.
 const PHYS = {jumpSpeed: 48, forward: 32, gravity: 4, maxFall: 124, boxMargin: 4, minX: 32, maxX: 527};
+// Lache bars (bar.asm): where his hips go with his hands on a bar at Catch (CATCH_X pixels behind it,
+// CATCH_Y rows below), how far off he can be (BAR_REACH, BAR_NEAR), and each release: his hips from
+// the bar at that step (x toward the way he faces), and speeds up and forward (releaseUp,
+// releaseForward). testRunner.py reach checks these against the poses and the game.
+const LACHE = {catchX: 21, catchY: 25, reach: 8, near: 3, minRow: 34,
+  release: [{name: "Early", x: -8, y: 28, up: 16, fwd: 56}, {name: "On time", x: 16, y: 27, up: 40, fwd: 64},
+            {name: "Late", x: 36, y: 18, up: 56, fwd: 24}]};
+const MAX_BARS = 8;
 // The highest floor a jump lands on: 16 rows up (the top of the jump is 16 1/2)
 const JUMP_ROWS = (() => { let v = -PHYS.jumpSpeed, y = 0, top = 0; while (v < 0) { v += PHYS.gravity; y += v; top = Math.min(top, y); } return Math.floor(-top / 16); })();
 
@@ -142,6 +150,12 @@ function check(room) {
         out.push(`floor [${[row, left, right]}] crosses the side of wall [${[top, base, first, last]}]`);
   }
   for (const [col, top, bottom] of r) if (top >= bottom) out.push(`rope [${[col, top, bottom]}]: top below bottom`);
+  const bars = room.bars || [];
+  for (const [row, col] of bars) {
+    if (!inCols(col)) out.push(`bar [${[row, col]}]: column`);
+    if (row < LACHE.minRow || row >= 191) out.push(`bar [${[row, col]}]: row (from ${LACHE.minRow}: a late release would reach the time bar)`);
+  }
+  if (bars.length > MAX_BARS) out.push(`more than ${MAX_BARS} bars`);
   if (f.length + b.length + w.length > MAX_FLOORS) out.push(`more than ${MAX_FLOORS} floors, boxes and walls`);
   if (r.length > MAX_ROPES) out.push(`more than ${MAX_ROPES} ropes`);
   if (!f.length) out.push("no floors");
@@ -157,7 +171,7 @@ function check(room) {
   if (!!room.plate !== !!room.exit || !!room.plate !== ("time" in room)) out.push("a course room needs a plate, an exit and a time");
   if (room.course !== undefined && !COURSES.includes(room.course)) out.push(`course ${room.course}: not one of ${COURSES.join(", ")}`);
   if ("time" in room && Math.floor(COLUMNS * 7 * 256 / (room.time * FRAMES)) >= 7 * 256) out.push("time: too short for the bar");
-  const size = 13 + 4 * (f.length + b.length + r.length) + 5 * w.length + 1;
+  const size = 13 + 4 * (f.length + b.length + r.length) + 5 * w.length + 3 * bars.length + 1;
   if (size > 256) out.push(`${size} bytes, more than loadRoom can read (256)`);
   return out;
 }
@@ -190,7 +204,8 @@ let data = null, handle = null, cur = 1, sel = null, tool = "select", grid = tru
 let undoStack = [], redoStack = [], dirty = false, drag = null, hover = null;
 const $ = id => document.getElementById(id);
 const room = () => data.rooms[cur];
-const KINDS = {floors: "floor", boxes: "box", walls: "wall", ropes: "rope"};
+const KINDS = {floors: "floor", boxes: "box", walls: "wall", ropes: "rope", bars: "bar"};
+const MANY = ["floors", "boxes", "walls", "ropes", "bars"];     // lists of elements
 
 function changed() {
   undoStack.push(JSON.stringify(data)); if (undoStack.length > 200) undoStack.shift();
@@ -220,6 +235,7 @@ function drawScene(r) {
   for (const [base, first, last] of r.boxes || []) block(base - BOX_HEIGHT, base, first, last);
   for (const [top, base, first, last] of r.walls || []) block(top, base, first, last);
   for (const [col, top, bottom] of r.ropes || []) { hline(col * 7, col * 7 + 6, top - 1); vline(col * 7 + 3, top, bottom); }
+  for (const [row, col] of r.bars || []) { hline(col * 7, col * 7 + 6, row); px(col * 7, row + 1); px(col * 7 + 6, row + 1); }
   if (r.plate) { const [row, col] = r.plate; hline(col * 7, col * 7 + 13, row - 2); hline(col * 7, col * 7 + 13, row - 1); }
   if (r.exit) {     // shut, as at the start
     const [row, col] = r.exit, x = col * 7;
@@ -256,6 +272,8 @@ function drawMarks(r) {
   marks.beginPath(); marks.moveTo(fx + face * 6 * SX, fy - 10 * SY); marks.lineTo(fx + face * 10 * SX, fy - 10 * SY);
   marks.lineTo(fx + face * 8 * SX, fy - 12 * SY); marks.stroke();
   if (reach && sel && ["floors", "boxes", "walls"].includes(sel.kind)) drawReach(r, reachFrom(r, sel));
+  if (reach && sel && sel.kind === "bars" && r.bars[sel.i])
+    for (const dir of [1, -1]) for (const a of releases(r, sel.i, dir)) drawArc(r, a, RELEASE_COLORS[LACHE.release.indexOf(a.rel)], dir < 0);
   if (sel) { const b = bounds(r, sel); if (b) mrect(b[0], b[1], b[2], b[3], "#14f53c"); }
   if (drag && drag.preview) { const b = bounds(drag.preview.room, drag.preview.sel); if (b) mrect(b[0], b[1], b[2], b[3], "rgba(20,245,60,.35)", true); }
   if (hover && tool === "select" && !drag) { const h = hit(r, hover); if (h && !same(h, sel)) { const b = bounds(r, h); mrect(b[0], b[1], b[2], b[3], "rgba(255,255,255,.35)"); } }
@@ -269,12 +287,16 @@ function drawReach(r, info) {
   marks.fillStyle = "rgba(255,210,60,.10)";
   marks.fillRect(Math.max(0, me.left) * SX, (me.row - JUMP_ROWS) * SY, (Math.min(560, me.right) - Math.max(0, me.left)) * SX, JUMP_ROWS * SY);
   for (const t of info.up) { const b = bounds(r, t); mrect(b[0], b[1], b[2], b[3], UP_COLOR); }
-  for (const a of info.arcs) {
-    const color = a.jump ? JUMP_COLOR : RUNOFF_COLOR;
-    marks.fillStyle = color;
-    for (const [x, y] of a.pts) marks.fillRect(Math.round(x) * SX - 2, Math.round(y) * SY - 2, 4, 4);
-    if (a.land) { const b = bounds(r, a.land); mrect(b[0], b[1], b[2], b[3], color); }
-  }
+  for (const a of info.arcs) drawArc(r, a, a.jump ? JUMP_COLOR : RUNOFF_COLOR);
+}
+
+// One arc's path, and what it lands on or catches, outlined (dim: the other way)
+function drawArc(r, a, color, dim) {
+  marks.fillStyle = color; marks.globalAlpha = dim ? .45 : 1;
+  for (const [x, y] of a.pts) marks.fillRect(Math.round(x) * SX - 2, Math.round(y) * SY - 2, 4, 4);
+  const hit = a.land || (a.bar !== undefined ? {kind: "bars", i: a.bar} : null);
+  if (hit) { const b = bounds(r, hit); mrect(b[0], b[1], b[2], b[3], color); }
+  marks.globalAlpha = 1;
 }
 
 // Box around a selection: [x0, y0, x1, y1] in pixels and rows
@@ -287,6 +309,7 @@ function bounds(r, s) {
     case "boxes": return [it[1] * 7, it[0] - BOX_HEIGHT, it[2] * 7 + 6, it[0] - 1];
     case "walls": return [it[2] * 7, it[0], it[3] * 7 + 6, it[1] - 1];
     case "ropes": return [it[0] * 7, it[1] - 1, it[0] * 7 + 6, it[2]];
+    case "bars": return [it[1] * 7, it[0], it[1] * 7 + 6, it[0] + 1];
     case "plate": return [it[1] * 7, it[0] - 2, it[1] * 7 + 13, it[0] - 1];
     case "exit": return [it[1] * 7, it[0] - EXIT_HEIGHT, it[1] * 7 + 20, it[0] - 1];
     case "start": return [it[0] - 4, it[1] - 25, it[0] + 4, it[1] - 1];
@@ -296,7 +319,7 @@ const same = (a, b) => a && b && a.kind === b.kind && a.i === b.i;
 
 // What's under the pointer: the smallest things first
 function hit(r, p) {
-  const order = [["start"], ["plate"], ["exit"], ["ropes", 1], ["boxes", 1], ["walls", 1], ["floors", 1]];
+  const order = [["start"], ["plate"], ["exit"], ["bars", 1], ["ropes", 1], ["boxes", 1], ["walls", 1], ["floors", 1]];
   for (const [kind, many] of order) {
     const items = many ? (r[kind] || []).map((_, i) => ({kind, i})) : (r[kind] ? [{kind}] : []);
     for (const s of items.reverse()) {
@@ -350,12 +373,19 @@ function surfacesOf(r) {
 }
 
 // From hip x, standing on row, going dir (1 or -1) at the run's speed, up at
-// speed (1/16 rows a frame; 0 = running off the edge). Step for step as fall
-// (game.asm), checkSides, limitBoxes and findFloor (room.asm) do it. The path
-// of his hips along his feet's row, and what he lands on (null: nothing)
+// speed (1/16 rows a frame; 0 = running off the edge).
 function flight(r, x, row, dir, speed) {
-  const surf = surfacesOf(r), pts = [];
-  let X = Math.round(x * 16), Y = (row - 1) * 16, v = -speed, forward = PHYS.forward;
+  return flightFrom(r, Math.round(x * 16), (row - 1) * 16, dir, -speed, PHYS.forward, -1);
+}
+
+// From X, Y (1/16 pixels and rows), going dir with fallSpeed v and airSpeed
+// forward. Step for step as fall (game.asm), checkSides, limitBoxes and
+// findFloor (room.asm) do it, and tryBar (bar.asm) at the start of each game
+// frame, but not bar skip (the one just let go of). The path of his hips along
+// his feet's row, and what he lands on (land) or catches (bar, an index):
+// neither if he falls off the screen
+function flightFrom(r, X, Y, dir, v, forward, skip) {
+  const surf = surfacesOf(r), pts = [], bars = r.bars || [];
   for (let n = 0; n < 200; n++) {
     const prevX = X;
     if (forward) X = Math.max(PHYS.minX * 16, Math.min(PHYS.maxX * 16, X + dir * forward));
@@ -376,9 +406,24 @@ function flight(r, x, row, dir, speed) {
       if (land) { pts.push([X / 16, land.row - 1]); return {pts, land}; }
     }
     pts.push([X / 16, Y / 16]);
+    // The next game frame starts by trying to catch a bar
+    const bar = bars.findIndex(([row, col], i) => {
+      if (i === skip) return false;
+      const hx = ((col * 7 + 3) - dir * LACHE.catchX) * 16, hy = (row + LACHE.catchY) * 16;
+      if (Math.abs(X - hx) >= LACHE.reach * 16) return false;
+      return Math.abs(Y - hy) < LACHE.near * 16 || (prevY - hy < 0) !== (Y - hy < 0);
+    });
+    if (bar >= 0) return {pts, land: null, bar};
     if (Y / 16 >= ROWS) break;
   }
   return {pts, land: null};
+}
+
+// The three releases from bar i, swinging dir
+function releases(r, i, dir) {
+  const [row, col] = r.bars[i];
+  return LACHE.release.map(rel => ({rel, dir, ...flightFrom(r, ((col * 7 + 3) + dir * rel.x) * 16, (row + rel.y) * 16,
+                                                            dir, -rel.up, rel.fwd, i)}));
 }
 
 // Everything the reach preview shows for the selected floor, box or wall top
@@ -396,6 +441,8 @@ function reachFrom(r, s) {
 }
 
 const describe = s => s ? `the ${KINDS[s.kind]} on row ${s.row}` : "nothing";
+const describeArc = (r, a) => a.bar !== undefined ? `catches the bar on row ${r.bars[a.bar][0]}, column ${r.bars[a.bar][1]}` : describe(a.land);
+const RELEASE_COLORS = ["#b98cff", "#ff8a3c", "#ff5db1"];      // early, on time, late
 
 // ---------------------------------------------------------------------------
 // Editing
@@ -409,6 +456,7 @@ function moved(r, s, dc, dy, dx) {     // a copy of selection s moved by dc colu
     case "boxes": { it[0] = clampR(it[0] + dy); it[1] = Math.max(0, Math.min(COLUMNS - 2, it[1] + dc)); it[2] = it[1] + 1; break; }
     case "walls": { const w = it[3] - it[2]; it[0] = clampR(it[0] + dy); it[1] = clampR(it[1] + dy); it[2] = Math.max(0, Math.min(COLUMNS - 1 - w, it[2] + dc)); it[3] = it[2] + w; break; }
     case "ropes": it[0] = clampC(it[0] + dc); it[1] = clampR(it[1] + dy); it[2] = clampR(it[2] + dy); break;
+    case "bars": it[0] = Math.max(LACHE.minRow, Math.min(190, it[0] + dy)); it[1] = clampC(it[1] + dc); break;
     case "plate": it[0] = clampR(it[0] + dy); it[1] = Math.max(0, Math.min(COLUMNS - 2, it[1] + dc)); break;
     case "exit": it[0] = clampR(it[0] + dy); it[1] = Math.max(0, Math.min(COLUMNS - 3, it[1] + dc)); break;
     case "start": it[0] = Math.max(0, Math.min(559, it[0] + (dx ?? dc * 7))); it[1] = clampR(it[1] + dy); break;
@@ -440,6 +488,7 @@ function made(r, a, b) {
       return ["walls", [clampR(Math.min(top, base - 1)), base, c0, c1]];
     }
     case "rope": return ["ropes", [ca, clampR(Math.min(a.y, b.y)), clampR(Math.max(a.y, b.y, Math.min(a.y, b.y) + 1))]];
+    case "bar": return ["bars", [Math.max(LACHE.minRow, Math.min(190, b.y)), cb]];
     case "plate": return ["plate", [snapRow(r, b.x, b.y), Math.min(cb, COLUMNS - 2)]];
     case "exit": return ["exit", [snapRow(r, b.x, b.y), Math.min(cb, COLUMNS - 3)]];
     case "start": return ["start", [Math.max(0, Math.min(559, b.x)), snapRow(r, b.x, b.y), r.start[2]]];
@@ -480,7 +529,7 @@ screenEl.addEventListener("pointermove", e => {
   } else if (drag?.mode === "make") {
     const [kind, it] = made(r, drag.start, p), pr = structuredClone(r);
     if (pr[kind] && Array.isArray(pr[kind][0])) { pr[kind].push(it); drag.preview = {room: pr, sel: {kind, i: pr[kind].length - 1}}; }
-    else if (["floors", "boxes", "walls", "ropes"].includes(kind)) { pr[kind] = [it]; drag.preview = {room: pr, sel: {kind, i: 0}}; }
+    else if (MANY.includes(kind)) { pr[kind] = [it]; drag.preview = {room: pr, sel: {kind, i: 0}}; }
     else { pr[kind] = it; drag.preview = {room: pr, sel: {kind}}; }
   }
   screenEl.style.cursor = tool === "select" && handleAt(r, sel, p) ? "ew-resize" : "crosshair";
@@ -494,7 +543,7 @@ screenEl.addEventListener("pointerup", e => {
   } else if (drag.mode === "make") {
     changed();
     const [kind, it] = made(r, drag.start, p);
-    if (["floors", "boxes", "walls", "ropes"].includes(kind)) { (r[kind] = r[kind] || []).push(it); sel = {kind, i: r[kind].length - 1}; }
+    if (MANY.includes(kind)) { (r[kind] = r[kind] || []).push(it); sel = {kind, i: r[kind].length - 1}; }
     else {
       r[kind] = it; sel = {kind};
       if (kind !== "start" && !("time" in r)) r.time = 30;
@@ -508,10 +557,11 @@ screenEl.addEventListener("pointerleave", () => { hover = null; $("where").inner
 // Panels
 // ---------------------------------------------------------------------------
 const TOOLS = [["select", "Select", "V"], ["floor", "Floor", "F"], ["box", "Box", "B"], ["wall", "Wall", "W"],
-               ["rope", "Rope", "R"], ["plate", "Plate", "P"], ["exit", "Exit", "E"], ["start", "Start", "S"]];
+               ["rope", "Rope", "R"], ["bar", "Bar", "L"], ["plate", "Plate", "P"], ["exit", "Exit", "E"], ["start", "Start", "S"]];
 const HINTS = {select: "Click to select, drag to move. Drag a selected floor's, wall's or rope's end to stretch it.",
   floor: "Drag across: a floor on that row.", box: "Click on the floor it stands on, at its left column (6 rows high, 2 columns wide).",
   wall: "Drag from its top to the floor it stands on.", rope: "Drag from its top to its bottom.",
+  bar: "Click where the bar goes (a lache bar: caught in the air, swung through, let go with a jump).",
   plate: "Click on the floor it's on.", exit: "Click on the floor it's on.", start: "Click where he starts, on a floor."};
 function setTool(t) { tool = t; render(); }
 
@@ -567,7 +617,7 @@ function renderRoomProps() {
 }
 
 const PARTS = {floors: ["row", "first", "last"], boxes: ["row it stands on", "first", "last"], walls: ["top", "base", "first", "last"],
-               ropes: ["column", "top", "bottom"], plate: ["row", "column"], exit: ["row", "column"], start: ["x", "row"]};
+               ropes: ["column", "top", "bottom"], bars: ["row", "column"], plate: ["row", "column"], exit: ["row", "column"], start: ["x", "row"]};
 function renderSelProps() {
   const el = $("selProps"), r = room();
   if (!sel) { el.innerHTML = `<h2>Selected</h2><p class="note">${HINTS[tool]}</p>`; return; }
@@ -589,12 +639,22 @@ function renderSelProps() {
     const h = sel.kind === "boxes" ? BOX_HEIGHT : it[1] - it[0], [way, ok] = wayOver(h);
     el.insertAdjacentHTML("beforeend", `<p class="way" style="color:var(--${ok ? "green" : "red"})">${h} rows: ${way}</p>`);
   }
+  if (sel.kind === "bars") {
+    const lines = [];
+    for (const dir of [1, -1]) {
+      lines.push(`<b>Swinging ${dir > 0 ? "right" : "left"}</b>`);
+      for (const a of releases(r, sel.i, dir))
+        lines.push(`<span style="color:${RELEASE_COLORS[LACHE.release.indexOf(a.rel)]}">${a.rel.name}:</span> ${describeArc(r, a)}`);
+    }
+    el.insertAdjacentHTML("beforeend", `<p class="note">${lines.join("<br>")}</p>` + (reach ? "" : '<p class="note">Reach (<kbd>J</kbd>) draws these.</p>') +
+      `<p class="note">He catches a bar when his hands pass within ${LACHE.reach} pixels across and ${LACHE.near} rows up or down (not with down held). Swinging left is drawn dimmer. With no press he swings back and drops.</p>`);
+  }
   if (sel.kind === "ropes") el.insertAdjacentHTML("beforeend", '<p class="note">He can climb until his feet are 25 to 32 rows below the top, and reach it from a floor up to 19 rows below the bottom.</p>');
   if (["floors", "boxes", "walls"].includes(sel.kind)) {
     const info = reachFrom(r, sel), lines = [];
     const ends = {"1": "right", "-1": "left"};
     for (const a of info.arcs)
-      lines.push(`<span style="color:${a.jump ? JUMP_COLOR : RUNOFF_COLOR}">${a.jump ? "Running jump" : "Running off"} the ${ends[a.dir]} end:</span> ${describe(a.land)}`);
+      lines.push(`<span style="color:${a.jump ? JUMP_COLOR : RUNOFF_COLOR}">${a.jump ? "Running jump" : "Running off"} the ${ends[a.dir]} end:</span> ${describeArc(r, a)}`);
     lines.push(`<span style="color:${UP_COLOR}">Straight up (${JUMP_ROWS} rows):</span> ${info.up.length ? info.up.map(describe).join(", ") : "nothing"}`);
     el.insertAdjacentHTML("beforeend", `<p class="note">${lines.join("<br>")}</p>` + (reach ? "" : '<p class="note">Reach (<kbd>J</kbd>) draws these.</p>') +
       '<p class="note">Arcs start with his hips at the very end. A jump pressed a moment after running off (allowed for 4 frames) goes about 8 pixels further and 1&frac12; rows lower.</p>');
@@ -684,10 +744,10 @@ function serialize(d) {
     for (let i = 0; i < items.length; i += 5) out.push(items.slice(i, i + 5).map(line).join(", "));
     return out.length <= 1 ? `[${out.join("")}]` : `[\n    ${out.join(",\n    ")}\n   ]`;
   };
-  const ORDER = ["name", "course", "note", "start", "plate", "exit", "time", "boxes", "floors", "walls", "ropes"];
+  const ORDER = ["name", "course", "note", "start", "plate", "exit", "time", "boxes", "floors", "walls", "ropes", "bars"];
   const room = r => {
     const keys = [...ORDER.filter(k => k in r), ...Object.keys(r).filter(k => !ORDER.includes(k))];
-    return "  {\n" + keys.map(k => `   ${JSON.stringify(k)}: ${["boxes", "floors", "walls", "ropes"].includes(k) ? list(r[k]) : line(r[k])}`).join(",\n") + "\n  }";
+    return "  {\n" + keys.map(k => `   ${JSON.stringify(k)}: ${MANY.includes(k) ? list(r[k]) : line(r[k])}`).join(",\n") + "\n  }";
   };
   const top = Object.keys(d).filter(k => k !== "rooms").map(k => ` ${JSON.stringify(k)}: ${JSON.stringify(d[k])}`);
   return "{\n" + [...top, ` "rooms": [\n${d.rooms.map(room).join(",\n")}\n ]`].join(",\n") + "\n}\n";

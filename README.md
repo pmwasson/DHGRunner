@@ -28,6 +28,8 @@ On a rope, left or right turns him to face the other way, and jump lets go (or l
 Facing a low wall (10 to 26 rows), up or jump mantles it: hands on top, knee up, and he's standing on it.
 Facing a taller wall, up jumps and grabs its top. Running at a wall, jump runs up it, even one too tall to jump to.
 Hanging from a ledge, up climbs onto it, and down or jump lets go.
+Jump into a bar and he catches it and swings through: press jump to let go, early (low), at the sweep (longest) or at
+the top (high). With no press he swings back and drops. Hold down in the air to pass a bar.
 There is no dying and no fall damage, but a long drop leaves him crouching for a moment, which costs time. Hold
 down as he lands to roll out of it and keep running.
 
@@ -62,11 +64,12 @@ counts for every pose, scripted and random play in the room, and a full run thro
 | `src/room.asm` | Rooms: unpacking, drawing, landing, edges, collisions |
 | `src/rope.asm` | Hanging ropes |
 | `src/ledge.asm` | Grabbing and climbing walls |
+| `src/bar.asm` | Bars: catching one, swinging through and letting go (the lache) |
 | `src/course.asm` | Start plate, timer bar, exit |
 | `src/sound.asm` | Sound effects and tunes |
 | `src/font.asm` | Line-drawn font for titles and menus, normal or double size |
 | `src/draw.asm` | Line and head drawing, copied into both main and aux memory |
-| `tools/poses.json` | The animation: bone lengths and joint angles for 23 moves |
+| `tools/poses.json` | The animation: bone lengths and joint angles for 24 moves |
 | `tools/preview.html` | Interactive animation preview (open in a browser) |
 | `tools/exportPoses.py` | Turns the poses into assembly data |
 | `tools/levels.json` | The rooms: floors, boxes, walls, ropes, plate, exit, start and time |
