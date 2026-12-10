@@ -10,8 +10,8 @@
 ; page 1 where it can be seen, so text and thumbnails appear one at a time.
 ;
 ; Esc goes back a step: game -> menu (a course) or room selection (practice)
-; -> menu -> title. Up/down/left/right (arrows or joystick), a button, Return
-; or Space chooses.
+; -> menu -> title. On these screens button 1 does the same as Esc. Up/down/
+; left/right (arrows or joystick); button 0, Return or Space chooses.
 ;-----------------------------------------------------------------------------
 
 ; menuInput's answers
@@ -22,6 +22,10 @@ MENU_RIGHT      = 4
 MENU_SELECT     = 5
 MENU_BACK       = 6
 MENU_OTHER      = 7             ; any other key
+
+; freshButtons, buttonsHeld
+BUTTON_0        = %10000000
+BUTTON_1        = %01000000
 
 ; The joystick, read by timing both paddles together (readStick): about 27
 ; cycles a count, so the middle is about 52 and the ends 0 and 104
@@ -906,7 +910,7 @@ roomLoop:
     sta     total
     sta     total+1
 :
-    jsr     putTime
+    jsr     putTime2            ; (2 digits of seconds, to line up)
     ldx     resultIndex
     lda     runRecord,x
     bpl     :+
@@ -1063,8 +1067,8 @@ controls:
 ;-----------------------------------------------------------------------------
 ; screenStart
 ;
-; A clear page 1 to draw on, showing. Buttons, and a joystick direction, must
-; be let go before they count
+; A clear page 1 to draw on, showing. Buttons, and a joystick direction, held
+; now must be let go before they count (one pressed while it draws counts)
 ;-----------------------------------------------------------------------------
 .proc   screenStart
     sta     LOWSCR
@@ -1072,8 +1076,7 @@ controls:
     sta     drawPage
     sta     onTitle
     sta     stickLast
-    lda     #$80
-    sta     buttonsHeld
+    jsr     freshButtons        ; (only the ones held now)
     bit     joystickFound
     bpl     :+
     jsr     readStick           ; as if it was there last time
@@ -1093,8 +1096,8 @@ controls:
 ;-----------------------------------------------------------------------------
 ; menuInput
 ;
-; A = MENU_* (0 for nothing, with Z set): a key, a button pressed afresh, or
-; the joystick (repeating while it's held)
+; A = MENU_* (0 for nothing, with Z set): a key, a button pressed afresh (0
+; chooses, 1 goes back), or the joystick (repeating while it's held)
 ;-----------------------------------------------------------------------------
 .proc   menuInput
     lda     KBD
@@ -1112,9 +1115,14 @@ found:
     lda     answers,x
     rts
 noKey:
-    jsr     freshButton
-    bcc     stick
+    jsr     freshButtons
+    asl                         ; button 0: choose
+    bcc     :+
     lda     #MENU_SELECT
+    rts
+:
+    bpl     stick               ; button 1: back
+    lda     #MENU_BACK
     rts
 stick:
     bit     joystickFound
@@ -1191,22 +1199,32 @@ found:
 .endproc
 
 ;-----------------------------------------------------------------------------
-; freshButton
+; freshButtons
 ;
-; Carry set if either button is down now and wasn't last time (buttonsHeld)
+; A = the buttons down now that weren't last time (buttonsHeld): BUTTON_0,
+; BUTTON_1. freshButton: carry set if either is
 ;-----------------------------------------------------------------------------
-.proc   freshButton
-    lda     BUTTON0
-    ora     BUTTON1
+.proc   freshButtons
+    lda     BUTTON1
     and     #$80
+    lsr                         ; BUTTON_1
+    sta     tempZP
+    lda     BUTTON0
+    and     #$80                ; BUTTON_0
+    ora     tempZP
     tax                         ; held now
     lda     buttonsHeld
-    eor     #$80                ; and not last time
+    eor     #$ff                ; and not last time
     stx     buttonsHeld
     sta     tempZP
     txa
     and     tempZP
-    asl                         ; (into carry)
+    rts
+.endproc
+
+.proc   freshButton
+    jsr     freshButtons
+    cmp     #1                  ; (carry set if not 0)
     rts
 .endproc
 
@@ -1214,7 +1232,7 @@ found:
 ; Variables
 ;-----------------------------------------------------------------------------
 
-buttonsHeld:    .byte   0               ; bit 7: a button was down last time
+buttonsHeld:    .byte   0               ; BUTTON_0, BUTTON_1: down last time
 menuCursor:     .byte   1               ; the item chosen (STANDARD)
 menuItem:       .byte   0
 itemX:          .byte   0

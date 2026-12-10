@@ -441,8 +441,10 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   returns: it starts something and goes back to the main loop with the stack thrown away (`restartLoop`), so they never
   nest. They draw on page 1 where it can be seen, so text and thumbnails appear one at a time.
 - **Esc goes back a step:** a course room -> the menu, practice -> the room selection -> the menu -> the title -> quit.
-  The results and the controls go back to the menu on any key or button. Up/down/left/right (arrows or joystick, which
-  repeats while held), and a button, Return or Space to choose. The joystick is read by timing both paddles together
+  On the screens (not in a room), **button 1 goes back too** (the user's idea); on the title either button still goes to
+  the menu. The results and the controls go back to the menu on any key or button. Up/down/left/right (arrows or
+  joystick, which repeats while held), and button 0, Return or Space to choose. A button held as a screen starts must be
+  let go first (`freshButtons` takes their state then), but one pressed while it draws counts. The joystick is read by timing both paddles together
   (`readStick`), as the ROM's PREAD can only do one.
 - **The menu:** **D.H.G.RUNNER** at normal size at the top (the user's choice, no space), then TUTORIAL, STANDARD, EXPERT,
   PRACTICE, CONTROLS, and TEST in a development build (the default; `-D RELEASE` leaves out the test course). Thin dotted
@@ -450,7 +452,8 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 - **A course** plays its rooms in order (at most 12). Each starts with **its number and name typed on the bottom line**. At
   the exit: the jingle and the cheer, then `NEXT_DELAY` (1 s) after the cheer, the next room; **a button press, Space or
   Return goes on at once** (the user's idea). Time running out is as everywhere (Space or the plate to start over).
-- **The results** after the last room: each room's time in seconds and hundredths (two columns of 6, or one in the middle),
+- **The results** after the last room: each room's time in seconds and hundredths, always 2 cells of seconds so they line
+  up (" 5.20", a space rather than a 0: the user's choice) (two columns of 6, or one in the middle),
   a **`*` on a new best time**, and **TOTAL** as minutes, seconds and hundredths, with a `*` if it's the course's best.
   Times are kept in game frames (1/30 s) and shown in hundredths (the user's choice) through a 30-byte table
   (`hundredths`: 00, 03, 07, 10 ... 97), so they're exact to the frame. A room's time is the

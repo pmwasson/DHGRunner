@@ -40,7 +40,7 @@ WATCH_WAIT      = 10            ; game frames still before checking his watch
     sta     onTitle
     sta     playing
     sta     newScene
-    sta     buttonsHeld         ; as if held: they must be let go first
+    jsr     freshButtons        ; any held now must be let go first
     lda     #0
     sta     demoOn
     sta     demoHeld

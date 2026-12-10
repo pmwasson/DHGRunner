@@ -435,6 +435,7 @@ class Game:
         if key is not None:
             self.m.key = key
             self.run_until(lambda: not self.m.key & 0x80)
+        self.run_until(lambda: self.pc != self.labels["menuInput"])    # (if it's there now)
         self.run_until(lambda: self.pc == self.labels["menuInput"])
 
     def leave_screen(self, key):
@@ -2122,7 +2123,7 @@ def results_screen(course, times, records, total_record):
     out = font.draw(course.upper(), (20 - len(course)) // 2, 0)
     for i, (t, record) in enumerate(zip(times, records)):
         col, row = (5, i) if len(times) <= 6 else (i // 6 * 10, i % 6)
-        out |= font.draw(f"{i + 1:2d} {seconds(t)}" + "*" * record, col, row + 1)
+        out |= font.draw(f"{i + 1:2d} {seconds(t):>5}" + "*" * record, col, row + 1)
     t = sum(times)
     text = f"TOTAL {t // 1800}:{t // 30 % 60:02d}.{hundredths(t % 30):02d}" + "*" * total_record
     return out | font.draw(text, (20 - len(text)) // 2, 7)
@@ -2135,14 +2136,16 @@ def test_menu(program, labels, png):
     import font
     names = [room["name"] for room in ROOMS]
     level = names.index("LEVEL 1")
-    assert [i for i, room in enumerate(ROOMS) if room.get("course") == "standard"] == [level], \
-        "the test expects LEVEL 1 to be the whole standard course"
     room = copy.deepcopy(ROOMS[level])
     room["exit"] = [room["start"][1], 20]        # on the bottom floor, past the plate
     room_name = f"1 {room['name']}"
     line = lambda game: {p for p in game.m.pixels(1 + game.m.page2) if p[1] >= LINE_TOP}
 
-    game = TitleGame(with_room(program, labels, room, level), labels)
+    # The standard course cut down to LEVEL 1 alone, however many rooms it has
+    prog = with_room(program, labels, room, level)
+    at = labels["standardRooms"] - 0x6000
+    prog[at:at + 2] = bytes([level, 0xFF])
+    game = TitleGame(prog, labels)
     game.skip(10)
     game.screen(0xC1)
     assert game.m.pixels(1) == menu_pixels(1), "the menu"
@@ -2259,8 +2262,10 @@ def test_menu(program, labels, png):
     best = game.m.main[labels["bestLo"] + level] + 256 * game.m.main[labels["bestHi"] + level]
     assert best < 2999, "practice didn't make a best time"
     assert game.m.pixels(1) == room_screen(course_rooms["standard"], "standard", 0, best), "Esc in practice"
-    game.screen(KEY_ESC)
-    assert game.m.pixels(1) == menu_pixels(3), "Esc in the room selection (the cursor still on PRACTICE)"
+    game.m.button1 = 1                  # button 1: back, like Esc
+    game.screen()
+    game.m.button1 = 0
+    assert game.m.pixels(1) == menu_pixels(3), "button 1 in the room selection (the cursor still on PRACTICE)"
 
     # The test course (a development build): no line, as its room doesn't leave it free
     for _ in range(4):
@@ -2280,8 +2285,15 @@ def test_menu(program, labels, png):
                            (7, 5, "DROP OR ROLL"), (1, 6, "SPACE"), (7, 6, "START OVER"), (1, 7, "ESC"), (7, 7, "BACK")):
         want |= font.draw(text, col, row)
     assert game.m.pixels(1) == want, "the controls"
-    game.screen(KEY_ESC)
-    assert game.m.pixels(1) == menu_pixels(4)
+    game.m.button1 = 1
+    game.screen()
+    game.m.button1 = 0
+    assert game.m.pixels(1) == menu_pixels(4), "button 1 on the controls"
+    game.m.button1 = 1                  # held from before: doesn't count
+    game.screen(KEY_DOWN)
+    game.screen(KEY_UP)
+    assert game.m.pixels(1) == menu_pixels(4), "a button still held went back"
+    game.m.button1 = 0
     game.m.key = KEY_ESC
     game.run_until(lambda: game.get("onTitle"))
     game.skip(10)

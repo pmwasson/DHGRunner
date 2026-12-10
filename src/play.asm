@@ -223,7 +223,7 @@ cheering:
     sta     runRecord,x
     lda     #$80
     sta     roomDone
-    sta     buttonsHeld         ; a button must be pressed afresh to go on
+    jsr     freshButtons        ; a button must be pressed afresh to go on
     lda     #NEXT_DELAY
     sta     nextWait
     rts
@@ -270,7 +270,8 @@ escText:
 
 ;-----------------------------------------------------------------------------
 ; Text in textBuffer, from bufPos: putChar (A; keeps Y), putNumber (num in
-; decimal), putTime (num game frames as 12.34 seconds), putClock (as 1:02.34),
+; decimal), putTime (num game frames as 12.34 seconds; putTime2 as " 2.34"),
+; putClock (as 1:02.34),
 ; putRoomName (room X's name). Each changes num
 ;-----------------------------------------------------------------------------
 .proc   putChar
@@ -311,10 +312,29 @@ escText:
     lda     hundredths,x
     pha
     jsr     putNumber
+point:
     lda     #'.'
     jsr     putChar
     pla
     jmp     putTwo              ; tail call
+.endproc
+
+; The same in 2 cells of seconds ( 5.20), for times under 100 seconds (a
+; room's: exportLevels.py checks), so they line up
+.proc   putTime2
+    lda     #30
+    jsr     divide
+    tax
+    lda     hundredths,x
+    pha
+    lda     num
+    cmp     #10
+    bcs     :+
+    lda     #' '
+    jsr     putChar
+:
+    jsr     putNumber
+    jmp     putTime::point      ; tail call
 .endproc
 
 .proc   putClock

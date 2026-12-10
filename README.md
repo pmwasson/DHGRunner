@@ -20,7 +20,8 @@ own. Press either joystick button or any key for the menu (Esc quits, Tab opens 
 From the menu, play a whole course (tutorial, standard or expert) for the best total time, or practice any single room,
 picked from thumbnails of every room. Everything is open from the start. At the end of a course you get each room's
 time and the total, with a `*` on new best times (kept until you quit, for now). In practice he stays in the room after
-the exit, so you can go again. The controls screen sums up the controls. Esc goes back a step.
+the exit, so you can go again. The controls screen sums up the controls. Esc goes back a step, and so does button 1
+(closed-apple) on the menus.
 
 | Joystick | Keyboard | Action |
 |---|---|---|

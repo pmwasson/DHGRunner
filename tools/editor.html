@@ -746,8 +746,8 @@ function freeName(base) { let n = base, k = 2; while (data.rooms.some(r => r.nam
 $("newRoom").onclick = () => {
   changed();
   const course = room().course || "standard";
-  data.rooms.push({name: freeName("NEW ROOM"), course, start: [40, 184, 1], plate: [184, 12], exit: [184, 70], time: 30,
-                   floors: [[184, 0, 79]]});
+  data.rooms.push({name: freeName("NEW ROOM"), course, start: [40, LINE_ROW, 1], plate: [LINE_ROW, 12], exit: [LINE_ROW, 70], time: 30,
+                   floors: [[LINE_ROW, 0, 79]]});
   cur = data.rooms.length - 1; sel = null; render();
 };
 $("dupRoom").onclick = () => {
@@ -810,6 +810,10 @@ async function save() {
   const problems = data.rooms.flatMap(r => check(r).map(p => `${r.name}: ${p}`)).concat(checkAll(data));
   if (problems.length && !confirm(`These break the rules, so the build will stop until they're fixed:\n\n${problems.slice(0, 8).join("\n")}\n\nSave anyway?`)) return;
   const text = serialize(data);
+  if (!handle && window.showSaveFilePicker) {     // rooms from last time: ask where (tools/levels.json)
+    try { handle = await showSaveFilePicker({suggestedName: "levels.json", types: [{description: "Levels", accept: {"application/json": [".json"]}}]}); }
+    catch (e) { if (e.name !== "AbortError") alert(e.message); return; }
+  }
   if (handle && handle.createWritable) {
     try { const w = await handle.createWritable(); await w.write(text); await w.close(); }
     catch (e) { alert(e.message); return; }
