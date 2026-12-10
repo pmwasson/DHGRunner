@@ -78,6 +78,9 @@ def check(room):
                 fail(f"{kind} {item}: columns")
             if not all(0 < item[r] < 192 for r in rows):
                 fail(f"{kind} {item}: rows")
+    for floor in floors:
+        if floor[2] == floor[1]:
+            fail(f"floor {floor}: at least 2 columns wide (one column would look like a bar)")
     for box in boxes:
         if box[2] != box[1] + 1:
             fail(f"box {box}: must be 2 columns wide (the vault is drawn for it)")

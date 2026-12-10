@@ -112,7 +112,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 | wallrun | Wall run | 5 | Two steps up a tall wall; last frame = climb's Grab, so it chains into Hang |
 | slide | Slide | 6 | Under an overhang with about 11 rows of clearance. **Dropped from the plan** (the user's choice): no overhangs or ceiling collisions, and down stays simple. Only in the viewer |
 | roll | Landing roll | 8 | Drop, absorb, forward roll (one tucked pose rotated), come up running |
-| rope | Rope traverse | 6 | Hand over hand on a horizontal rope over a pit: both hands, let go, swing and reach, then mirror |
+| rope | Rope traverse | 6 | Hand over hand on a horizontal rope over a pit: both hands, let go, swing and reach, then mirror. **Dropped from the plan** (the user's choice): the lache does its job of crossing wide gaps. Only in the viewer |
 | ropeup | Rope climb | 4 | Straight up a hanging rope; knees clamp on reach, legs push on pull |
 | turn | Turnaround | 7 | Run right, brake, skid, front-on pivot, push off and run left |
 | idle | Idle 1 | 7 | Facing camera, still, taps left foot 3 times |
@@ -135,8 +135,9 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 
 ## Data format (agreed)
 
-- **Ship angles + bone lengths; bake endpoint tables once at level start** (a few hundred multiplies while
-  loading, none during play). Different body builds per level or enemy then cost under 1K each.
+- The first plan was to ship angles + bone lengths and bake endpoint tables at level start, so other body builds
+  (per level or enemy) would cost under 1K each. **Dropped:** the user is happy with the one character, so the
+  exporter's finished endpoints are what ships.
 - Per frame, the baked table stores **joint endpoints as signed byte offsets from an anchor** (about 22 bytes).
   Facing left = subtract the x offset instead of adding. The symmetric head needs no mirroring.
 - Extra per-frame data:
@@ -155,8 +156,9 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 - Facing left (`facing` = $FF): `prepareFrame` negates each x offset with an EOR, and the + 1 goes into `anchorMod` once.
   `animate` subtracts dx instead of adding it. The turnaround's last frames are already stored facing the other way,
   so `facing` flips when the move **ends**, not partway through.
-- Total: 72 poses and 117 steps, about 2.6K. At most 85 poses (`findPose` multiplies by 27 with a byte for pose * 3).
-- As built, the exporter writes finished endpoints; baking from angles at level start is not done yet.
+- Total: 72 poses and 117 steps, about 2.6K. The two dropped moves, kept for the viewer, use 9 poses no other move
+  does (rope traverse 5, slide 4): leaving them out of the game is the first way to make room if poses run short. At most 85 poses (`findPose` multiplies by 27 with a byte for pose * 3).
+- The exporter writes finished endpoints (no baking at level start: one character only).
 - The root (anchor) is x at the hip, y on the floor. Pinned poses and poses in the air (`free: true`, or `air` in a one-shot
   move after its first frame) use hip + leg length instead, so the body follows a smooth arc while the legs tuck. When a hand or foot stays put between two frames, dx/dy
   comes from its rounded offsets, so it doesn't slide even a pixel.
@@ -235,7 +237,8 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 
 - Rooms are in `tools/levels.json` (see Level format). The rules below are checked by `exportLevels.py` where they can be.
 - A floor is a line he goes through on the way up and lands on on the way down: row, first and last column of 7 pixels.
-  The bottom floor must go right across.
+  The bottom floor must go right across. A floor is **at least 2 columns** wide (the user's choice), so it can't be
+  mistaken for a bar (Lache).
 - A box (row = the line it stands on, first, last column) is a floor with solid sides, 6 rows high and 2 columns wide,
   the size the vault is drawn for. Boxes go first in the list, need about 7 columns of clear floor on both sides, and
   mustn't be where he could jump up into one from below.
@@ -285,6 +288,26 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - On it: up climbs with the drawn motion, **down slides** (the user prefers it to climbing down), left/right flip him to the
   other side, jump lets go, or leaps that way with left/right held. He stops at both ends. Sliding onto a floor gets him off.
 - He can climb until his feet are 25 to 32 rows below the top, so a floor to leap to can be about that far down.
+
+### Lache (planned: the user's idea)
+
+- Swinging on a **fixed bar** (nothing moves; row and column in the room, 3 bytes). Drawn one byte wide (7 pixels,
+  like a rope's top) with **end caps**, a pixel under each end (the user's choice), so it looks like a bar in two brackets
+  and not a floor (floors are at least 2 columns).
+  and letting go to fly across a gap wider than a running jump can (aim for about 80-100 pixels against its 46).
+- **Catching is automatic:** a jump or running jump that brings his hands within a few pixels of a bar catches it,
+  checked in every fall like ropes and ledges. **Down held: no catch**, so he drops past a bar to a floor below.
+- **One swing straight through**, a one-shot move like the vault (about 4 new frames: catch, swing under, legs sweep
+  forward and up, release; then `letgo` and `fall`). No hanging on the bar and no climbing.
+- **Jump releases, and its timing sets the arc** (the skill, chosen over automatic release, which played itself): a few
+  release points along the swing, each with a **fixed arc**: early = low and short, on time = long, late = high and
+  short. **No press: he swings back and drops** below the bar, costing time (no dying, as everywhere).
+- **Chains:** after the release he's in the normal fall, so a bar on the arc is caught and swung through again, and
+  a row of bars is a rhythm (catch, press, catch, press). Sound: hand on each catch.
+- **Editor:** bars as an element, and the reach preview draws each release arc (all of early, on time and late)
+  from each bar, outlining the bar or floor it reaches, so chains can be designed exactly. The arcs come from the
+  game's constants, checked by `testRunner.py reach` like the jumps.
+- **Tutorial:** a room for it ("PRESS [ AT THE TOP OF THE SWING").
 
 ## Falling (decided)
 
@@ -388,8 +411,8 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   the running jump goes 2 pixels a game frame, 46 back down to its own row. Arcs start with his hips at the end; a late
   jump (4 frames after running off) goes about 8 pixels further and 1 1/2 rows lower. Still to come: the time bar.
 - **Level format (built):** `tools/levels.json` has each room: start (x, floor row, facing), plate, exit, time (seconds),
-  boxes, floors, walls and ropes. `exportLevels.py` checks the rules (columns and rows in range, boxes 2 columns, walls
-  taller than boxes, no floor across a wall's side, the bottom floor right across, start on a floor, at most 32 floors and
+  boxes, floors, walls and ropes. `exportLevels.py` checks the rules (columns and rows in range, boxes 2 columns, floors at
+  least 2, walls taller than boxes, no floor across a wall's side, the bottom floor right across, start on a floor, at most 32 floors and
   8 ropes, a course room has a plate, exit and time, the bar loses under a column a game frame, under 256 bytes) and
   writes each room compact: a 13-byte header (start x 12.4, row, facing; plate; exit; time in game frames; bar speed),
   then 4 or 5 bytes an element (boxes, floors, walls, ropes in that order), then 0. The test room is 78 bytes.
@@ -404,7 +427,7 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 ## Next steps
 
-1. Lowering himself from an edge into the hang (the climb backward), the rope traverse,
+1. Lowering himself from an edge into the hang (the climb backward), the lache (bars),
    and HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s.
-2. The full game (above): level format first, then the editor, menus, tutorial, timers and best times.
-3. Bake endpoints from angles and bone lengths at level start.
+2. The full game (above): the level format and editor are built; next the menus and room selection, then pits that
+   restart and tutorial text, then reference times and best times.

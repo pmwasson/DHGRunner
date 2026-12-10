@@ -130,6 +130,7 @@ function check(room) {
       if (!cols.every(inCols) || cols[0] > cols[cols.length - 1]) out.push(`${kind} [${it}]: columns`);
       if (!rows.every(i => inRows(it[i]))) out.push(`${kind} [${it}]: rows`);
     }
+  for (const fl of f) if (fl[2] === fl[1]) out.push(`floor [${fl}]: at least 2 columns wide (one column would look like a bar)`);
   for (const box of b) {
     if (box[2] !== box[1] + 1) out.push(`box [${box}]: must be 2 columns wide (the vault is drawn for it)`);
     if (box[0] - BOX_HEIGHT < 1) out.push(`box [${box}]: off the top`);
@@ -418,7 +419,7 @@ function put(r, s, it) { if (s.i === undefined) r[s.kind] = it; else r[s.kind][s
 
 function stretched(r, s, end, p) {
   const it = structuredClone(r[s.kind][s.i]), c = clampC(Math.floor(p.x / 7)), y = clampR(p.y);
-  if (s.kind === "floors") { if (end === "first") it[1] = Math.min(c, it[2]); else it[2] = Math.max(c, it[1]); }
+  if (s.kind === "floors") { if (end === "first") it[1] = Math.min(c, it[2] - 1); else it[2] = Math.max(c, it[1] + 1); }
   if (s.kind === "walls") {
     if (end === "first") it[2] = Math.min(c, it[3]); else if (end === "last") it[3] = Math.max(c, it[2]);
     else if (end === "top") it[0] = Math.min(y, it[1] - 1); else it[1] = Math.max(y, it[0] + 1);
@@ -432,7 +433,7 @@ function made(r, a, b) {
   const ca = clampC(Math.floor(a.x / 7)), cb = clampC(Math.floor(b.x / 7));
   const c0 = Math.min(ca, cb), c1 = Math.max(ca, cb);
   switch (tool) {
-    case "floor": return ["floors", [clampR(a.y), c0, c1]];
+    case "floor": { const l = Math.min(c0, COLUMNS - 2); return ["floors", [clampR(a.y), l, Math.max(c1, l + 1)]]; }   // at least 2 columns
     case "box": { const base = snapBase(r, a.x, a.y), c = Math.min(ca, COLUMNS - 2); return ["boxes", [base, c, c + 1]]; }
     case "wall": {
       const base = snapRow(r, a.x, Math.max(a.y, b.y)), top = Math.min(a.y, b.y);
