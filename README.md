@@ -12,13 +12,14 @@ pixel position without pre-shifted copies. He runs at a steady 30 frames a secon
 ## Playing
 
 Boot `disk/dhgrunner.dsk` on an Apple IIe (enhanced), IIc or IIgs, or in an emulator such as AppleWin. ProDOS starts
-`RUNNER.SYSTEM`, which loads the game.
+`RUNNER.SYSTEM`, the game.
 
 It opens on the title screen, where he waits in the box under the name and, given time, shows off a few moves on his
 own. Press either joystick button or any key for the menu (Esc quits).
 
 From the menu, play a whole course (tutorial, standard or expert) for the best total time, or practice any single room,
-picked from thumbnails of every room. Everything is open from the start. At the end of a course you get each room's
+picked from thumbnails of every room. Everything is open from the start. The tutorial has 12 small rooms, each
+teaching a move or two, with how to do it typed at the bottom of the screen. At the end of a course you get each room's
 time and the total, with a `*` on new best times. Best times are saved on the disk (the file RUNNER.DATA), and a tick
 under the time bar marks where the bar was when you set the room's best. In practice he stays in the room after the
 exit, so you can go again. The controls screen sums up the controls, and QUIT goes back to ProDOS. Esc goes back a step, and so does button 1

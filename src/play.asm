@@ -50,7 +50,9 @@ MAX_COURSE_ROOMS = 12           ; exportLevels.py checks
 :
     lda     courseRooms,x
     jsr     enterRoom
-    lda     roomFlags           ; the bottom line: its number and name
+    jsr     roomText            ; the room's own text (the tutorial's)
+    bne     done
+    lda     roomFlags           ; or on the bottom line, its number and name
     bpl     done
     lda     #0
     sta     bufPos
@@ -85,7 +87,27 @@ done:
     sta     escShown
     pla
     jsr     enterRoom
+    jsr     roomText            ; the room's own text (the tutorial's)
     jmp     restartLoop
+.endproc
+
+;-----------------------------------------------------------------------------
+; roomText
+;
+; Type out the room's own text, if it has some (Z clear if it did)
+;-----------------------------------------------------------------------------
+.proc   roomText
+    ldx     roomIndex
+    lda     roomTextLo,x
+    ldy     roomTextHi,x
+    beq     done
+    jsr     auxCopy             ; (from aux)
+    lda     #<AUX_COPY
+    ldx     #>AUX_COPY
+    jsr     startLines
+    lda     #1                  ; (Z clear)
+done:
+    rts
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -174,6 +196,8 @@ cheering:
     lda     playMode
     cmp     #MODE_PRACTICE
     bne     :+
+    bit     escShown            ; PRESS ESC TO END away (not a room's text)
+    bpl     :+
     jmp     clearLine           ; tail call
 :
     rts
@@ -383,13 +407,12 @@ hundredths:
     .endrepeat
 
 .proc   putRoomName
-    lda     roomNameLo,x
-    sta     textPtr
-    lda     roomNameHi,x
-    sta     textPtr+1
+    lda     roomNameLo,x        ; (from aux)
+    ldy     roomNameHi,x
+    jsr     auxCopy
     ldy     #0
 :
-    lda     (textPtr),y
+    lda     AUX_COPY,y
     beq     :+
     jsr     putChar
     iny

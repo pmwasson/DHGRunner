@@ -64,11 +64,81 @@ MACHINE_IIE     = 0
 MACHINE_IIC     = 1
 MACHINE_IIGS    = 2
 
-.import __MIRROR_LOAD__, __MIRROR_SIZE__
+.import __LEVELS_LOAD__, __LEVELS_RUN__, __LEVELS_SIZE__
+.import __MIRROR_LOAD__, __MIRROR_RUN__, __MIRROR_SIZE__
+.import __AUXDATA_LOAD__, __AUXDATA_RUN__, __AUXDATA_SIZE__
+.import __CODE_LOAD__, __CODE_RUN__, __CODE_SIZE__
 
-; The program starts here, at $6000
-.segment "MIRROR"
+;-----------------------------------------------------------------------------
+; startup
+;
+; ProDOS loads RUNNER.SYSTEM at $2000 and starts it here. Everything after
+; LEVELS runs from $6000 up (start2000.cfg): move it there, the top segment
+; first and each one last byte first, as they overlap where they're loaded
+;-----------------------------------------------------------------------------
+.segment "STARTUP"
+
+.macro  Move    from, to, size
+    lda     #<from
+    sta     srcPtr
+    lda     #>from
+    sta     srcPtr+1
+    lda     #<to
+    sta     screenPtr
+    lda     #>to
+    sta     screenPtr+1
+    lda     #<size
+    sta     tempZP
+    lda     #>size
+    sta     temp2ZP
+    jsr     move
+.endmacro
+
+.proc   startup
+    Move    __CODE_LOAD__, __CODE_RUN__, __CODE_SIZE__
+    Move    __AUXDATA_LOAD__, __AUXDATA_RUN__, __AUXDATA_SIZE__
+    Move    __MIRROR_LOAD__, __MIRROR_RUN__, __MIRROR_SIZE__
     jmp     main
+.endproc
+
+; Copy tempZP (word) bytes from srcPtr up to screenPtr, last byte first
+.proc   move
+    lda     srcPtr+1            ; the part page at the top
+    clc
+    adc     temp2ZP
+    sta     srcPtr+1
+    lda     screenPtr+1
+    clc
+    adc     temp2ZP
+    sta     screenPtr+1
+    ldy     tempZP
+    beq     pages
+part:
+    dey
+    lda     (srcPtr),y
+    sta     (screenPtr),y
+    tya
+    bne     part
+pages:
+    ldx     temp2ZP             ; then whole pages
+    beq     done
+page:
+    dec     srcPtr+1
+    dec     screenPtr+1
+    ldy     #0
+:
+    dey
+    lda     (srcPtr),y
+    sta     (screenPtr),y
+    tya
+    bne     :-
+    dex
+    bne     page
+done:
+    rts
+.endproc
+.assert __CODE_RUN__ > __CODE_LOAD__, error, "startup's move only goes up"
+.assert __AUXDATA_LOAD__ < __CODE_LOAD__ && __MIRROR_LOAD__ < __AUXDATA_LOAD__, error, "move them top one first"
 
 .segment "CODE"
 
@@ -82,6 +152,7 @@ MACHINE_IIGS    = 2
     jsr     detectJoystick
     sta     CLR80COL            ; use RAMRD/RAMWRT for aux memory
     jsr     copyToAux
+    jsr     copyLevels          ; (before the screens are used: it's at $2000 up)
     jsr     loadTimes           ; the best times on disk (save.asm)
 
     bit     startOnTitle
@@ -204,9 +275,9 @@ message:
 ;-----------------------------------------------------------------------------
 .proc   copyToAux
 
-    lda     #<__MIRROR_LOAD__
+    lda     #<__MIRROR_RUN__
     sta     srcPtr
-    lda     #>__MIRROR_LOAD__
+    lda     #>__MIRROR_RUN__
     sta     srcPtr+1
     ldx     #>(__MIRROR_SIZE__+255)
     ldy     #0
@@ -231,6 +302,38 @@ message:
     rts
 
 .endproc
+
+;-----------------------------------------------------------------------------
+; copyLevels
+;
+; The level data (LEVELS) from where it was loaded to aux $0800 (whole pages),
+; where auxCopy reads it. At the start, before the screens use $2000 up
+;-----------------------------------------------------------------------------
+.proc   copyLevels
+    lda     #<__LEVELS_LOAD__
+    sta     srcPtr
+    lda     #>__LEVELS_LOAD__
+    sta     srcPtr+1
+    lda     #<__LEVELS_RUN__
+    sta     screenPtr
+    lda     #>__LEVELS_RUN__
+    sta     screenPtr+1
+    ldx     #>(__LEVELS_SIZE__+255)
+    ldy     #0
+    sta     RAMWRTON            ; read main, write aux
+:
+    lda     (srcPtr),y
+    sta     (screenPtr),y
+    iny
+    bne     :-
+    inc     srcPtr+1
+    inc     screenPtr+1
+    dex
+    bne     :-
+    sta     RAMWRTOFF
+    rts
+.endproc
+.assert __LEVELS_RUN__ + (__LEVELS_SIZE__+255) & $FF00 <= $2000, error, "the level data doesn't fit in aux below $2000"
 
 ;-----------------------------------------------------------------------------
 ; readKeys

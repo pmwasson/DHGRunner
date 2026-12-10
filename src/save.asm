@@ -22,7 +22,7 @@ CMD_WRITE       = $CB
 CMD_CLOSE       = $CC
 CMD_SET_EOF     = $D0
 
-TIMES_DATA      = $1A00         ; the file's bytes (main, free: see room.asm)
+TIMES_DATA      = AUX_COPY+$100 ; the file's bytes (main, free: see room.asm)
 TIMES_SIZE      = $200
 TIMES_BUFFER    = $1C00         ; ProDOS's buffer for it (1K, page aligned)
 .assert ROOM_RAM_END <= TIMES_DATA, error, "the room runs into the times"

@@ -1242,7 +1242,7 @@ found:
 ;-----------------------------------------------------------------------------
 
 buttonsHeld:    .byte   0               ; BUTTON_0, BUTTON_1: down last time
-menuCursor:     .byte   1               ; the item chosen (STANDARD)
+menuCursor:     .byte   0               ; the item chosen (TUTORIAL)
 menuItem:       .byte   0
 itemX:          .byte   0
 selCourse:      .byte   1               ; room selection: practiceCourses index

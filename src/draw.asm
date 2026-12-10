@@ -38,6 +38,27 @@ done:
 .segment "MIRROR"
 
 ;-----------------------------------------------------------------------------
+; auxCopy
+;
+; Copy the 256 bytes at A (low), Y (high) in aux to AUX_COPY in main: level
+; data (LEVELS, at aux $0800). With RAMRD on, the code carries on in the aux
+; copy of this, which is the same
+;-----------------------------------------------------------------------------
+.proc   auxCopy
+    sta     srcPtr
+    sty     srcPtr+1
+    ldy     #0
+    sta     RAMRDON
+:
+    lda     (srcPtr),y
+    sta     AUX_COPY,y
+    iny
+    bne     :-
+    sta     RAMRDOFF
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
 ; nextGroup
 ;
 ; Finish NextRow when it leaves a group of 8 rows. The low byte of screenPtr

@@ -39,12 +39,13 @@ T[0x20]=("jsr","abs",6,False); T[0x4C]=("jmp","abs",3,False)
 
 
 class Machine:
-    """A IIe with the program loaded at $6000 and the joystick centered."""
+    """A IIe with the program loaded at $2000 (as ProDOS loads a system
+    file) and the joystick centered."""
 
     def __init__(s, program, paddle=128):
         s.main = bytearray([0xBB]) * 65536       # not an opcode
         s.aux = bytearray(65536)               # BRK: caught if code wasn't copied
-        s.main[0x6000:0x6000 + len(program)] = program
+        s.main[0x2000:0x2000 + len(program)] = program
         s.main[0xBF98] = 0xB3                               # MACHID: 128K IIe
         s.main[0xFE1F] = 0x60                               # IDROUTINE: not a IIgs
         s.main[0xFBC0] = 0xE0                               # enhanced IIe

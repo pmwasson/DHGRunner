@@ -1,5 +1,5 @@
 {
- "note": "Rooms for exportLevels.py. Rows are screen rows (0-191), columns are 7 pixels (0-79). floor: [row, first column, last column]. box: [row it stands on, first, last] (6 rows high, 2 columns wide). wall: [top row, row it stands on, first, last]. rope: [column, top row, bottom row]. plate and exit: [row of the line, first column]. start: [x pixel, row of the floor line, facing 1 right or -1 left]. time: seconds.",
+ "note": "Rooms for exportLevels.py. Rows are screen rows (0-191), columns are 7 pixels (0-79). floor: [row, first column, last column]. box: [row it stands on, first, last] (6 rows high, 2 columns wide). wall: [top row, row it stands on, first, last]. rope: [column, top row, bottom row]. plate and exit: [row of the line, first column]. start: [x pixel, row of the floor line, facing 1 right or -1 left]. time: seconds. text: one or two lines (at most 20 characters) shown on the bottom lines in place of the name (the tutorial).",
  "play": "LEVEL 1",
  "rooms": [
   {
@@ -31,6 +31,138 @@
    ],
    "walls": [[150, 184, 70, 79]],
    "ropes": [[27, 22, 110], [32, 113, 168]]
+  },
+  {
+   "name": "RUN",
+   "course": "tutorial",
+   "text": ["PRESS > TO RUN", "FROM PLATE TO EXIT"],
+   "start": [35, 144, 1],
+   "plate": [144, 12],
+   "exit": [144, 66],
+   "time": 30,
+   "floors": [[144, 0, 79]]
+  },
+  {
+   "name": "JUMP",
+   "course": "tutorial",
+   "text": ["RUN AND PRESS [", "TO JUMP"],
+   "start": [35, 144, 1],
+   "plate": [144, 12],
+   "exit": [132, 70],
+   "time": 30,
+   "floors": [[144, 0, 79], [132, 30, 44], [132, 48, 79]]
+  },
+  {
+   "name": "JUMP UP",
+   "course": "tutorial",
+   "text": ["STAND STILL,", "PRESS [ TO JUMP UP"],
+   "start": [35, 144, 1],
+   "plate": [144, 12],
+   "exit": [96, 38],
+   "time": 30,
+   "floors": [[144, 0, 79], [128, 38, 40], [112, 38, 40], [96, 38, 40]]
+  },
+  {
+   "name": "VAULT",
+   "course": "tutorial",
+   "text": ["RUN AT A BOX AND", "PRESS [ TO VAULT"],
+   "start": [35, 144, 1],
+   "plate": [144, 12],
+   "exit": [144, 70],
+   "time": 30,
+   "boxes": [[144, 30, 31], [144, 50, 51]],
+   "floors": [[144, 0, 79]]
+  },
+  {
+   "name": "MANTLE",
+   "course": "tutorial",
+   "text": ["FACE A LOW WALL,", "THEN PRESS ^"],
+   "start": [35, 144, 1],
+   "plate": [144, 12],
+   "exit": [104, 70],
+   "time": 30,
+   "floors": [[144, 0, 79]],
+   "walls": [[124, 144, 30, 79], [104, 124, 40, 79]]
+  },
+  {
+   "name": "CLIMB",
+   "course": "tutorial",
+   "text": ["PRESS ^ AT A WALL,", "THEN ^ TO CLIMB UP"],
+   "start": [35, 144, 1],
+   "plate": [144, 12],
+   "exit": [80, 70],
+   "time": 30,
+   "floors": [[144, 0, 79]],
+   "walls": [[110, 144, 30, 79], [80, 110, 50, 79]]
+  },
+  {
+   "name": "WALL RUN",
+   "course": "tutorial",
+   "text": ["RUN AT A TALL WALL,", "THEN PRESS ["],
+   "start": [35, 144, 1],
+   "plate": [144, 12],
+   "exit": [98, 70],
+   "time": 30,
+   "floors": [[144, 0, 79]],
+   "walls": [[98, 144, 50, 79]]
+  },
+  {
+   "name": "ROPES",
+   "course": "tutorial",
+   "text": ["PRESS ^ AT A ROPE,", "[ AND > TO LEAP"],
+   "start": [35, 144, 1],
+   "plate": [144, 12],
+   "exit": [79, 70],
+   "time": 30,
+   "floors": [[144, 0, 79], [79, 34, 79]],
+   "ropes": [[30, 42, 140]]
+  },
+  {
+   "name": "LOWER",
+   "course": "tutorial",
+   "text": ["HOLD ] TO WALK, THEN", "TURN AND PRESS _"],
+   "start": [35, 144, 1],
+   "plate": [144, 12],
+   "exit": [144, 66],
+   "time": 30,
+   "floors": [[144, 0, 79], [110, 20, 39]],
+   "walls": [[110, 144, 20, 39]]
+  },
+  {
+   "name": "ROLL",
+   "course": "tutorial",
+   "text": ["HOLD _ AS YOU LAND", "TO ROLL AND RUN ON"],
+   "start": [35, 110, 1],
+   "plate": [110, 12],
+   "exit": [144, 66],
+   "time": 30,
+   "floors": [[144, 0, 79], [110, 0, 30]],
+   "walls": [[110, 144, 0, 30]]
+  },
+  {
+   "name": "LACHE",
+   "course": "tutorial",
+   "text": ["SWING ON THE BAR AND", "TIME [ TO FLY FAR"],
+   "start": [35, 110, 1],
+   "plate": [110, 12],
+   "exit": [100, 70],
+   "time": 30,
+   "floors": [[144, 0, 79], [110, 0, 24], [100, 45, 79]],
+   "walls": [[110, 144, 0, 24]],
+   "bars": [[69, 32]]
+  },
+  {
+   "name": "FINAL",
+   "course": "tutorial",
+   "text": ["PUT IT ALL TOGETHER"],
+   "start": [35, 168, 1],
+   "plate": [168, 12],
+   "exit": [76, 70],
+   "time": 45,
+   "boxes": [[168, 20, 21]],
+   "floors": [[168, 0, 79], [76, 60, 79]],
+   "walls": [[148, 168, 32, 63], [118, 148, 40, 51]],
+   "ropes": [[56, 40, 110]]
   },
   {
    "name": "LEVEL 1",

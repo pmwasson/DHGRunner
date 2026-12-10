@@ -22,10 +22,10 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `tools/testRunner.py` assembles the game and tests it in a simulated IIe (`tools/sim6502.py`): drawing against a
-  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), reach (the jumps and the lache against the editor's model), the title screen (its demo twice), the menus (every screen pixel for pixel, a course, practice), and saving (the best times file and the tick). No disk image or emulator needed.
+  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), reach (the jumps and the lache against the editor's model), the title screen (its demo twice), the menus (every screen pixel for pixel, a course, practice), saving (the best times file and the tick), and the tutorial (a scripted run through each room, a way back up after a miss, its text). No disk image or emulator needed.
   The whole run takes about 9 minutes (room about 3.5, title about 1.5, draw, viewer, play and menu under a minute each). The simulator runs about 5 times
   faster than a real IIe, and skips the wait for the vertical blank when no sound is playing (`vblWaitIIe`), which doubles that. Run it after changing code
-  or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room`, `course`, `reach`, `title`, `menu` or `save`; `--png DIR` saves pictures).
+  or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room`, `course`, `reach`, `title`, `menu`, `save` or `tutorial`; `--png DIR` saves pictures).
   The screens in `menu.asm` don't flip pages, so their tests use `screen()` (run until one waits for input) instead of game frames.
 - `src/game.asm` is the main program: main loop, animation, position and drawing set up, and the move viewer
   (development builds only: Tab in the test room switches to it and back, the user's choice, as the tests use it; arrows = previous/next move, Space = in place / moving, F = face the other way,
@@ -47,23 +47,33 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   `build/fontData.asm` (`--asm`) and pictures (`--png`, `--styles`).
 - `src/room.asm` is rooms: unpacking one (`loadRoom`), drawing it, landing, edges and collisions.
 - `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
+  `src/start2000.cfg` is the linker config (see Building).
 - `disk/` has the blank ProDOS template (volume `/DHGRUNNER`) and the built `dhgrunner.dsk`. `build/` is not in git.
 
 ## Building
 
 - ca65 / cl65. Run `src\build.bat` from `src`: exports poses, assembles, builds `disk\dhgrunner.dsk`
   with `ac-windows` and starts AppleWin. Modeled on the user's newest project, HalfByteHero.
-- `RUNNER.SYSTEM` is cc65's `loader.system`: it loads and runs the BIN file `RUNNER` at its own address ($6000).
-  Its file buffer is at $BB00, so the program must end below that.
+- `RUNNER.SYSTEM` is the game, a ProDOS system program (as in HalfByteHero, the user's choice): ProDOS loads it at
+  $2000 and runs it there (`start2000.cfg`). The graphics pages need $2000-$5FFF, so the file is packed with its parts
+  at their load addresses, and `startup` (`STARTUP` segment) moves them to where they run: `MIRROR`, `AUXDATA` and
+  `CODE` to $6000 up (each last byte first, the top one first, as they overlap), then `jmp main`, which copies
+  `LEVELS` to aux $0800 (`copyLevels`) before anything uses the screens. In the config `MAIN` is the file as loaded
+  (cc65's AppleSingle header takes the load address and length from it) and `HIGH` is where it runs.
 - cl65's `-I` is for C only; assembler includes need `--asm-include-dir`.
 
 ## Memory map
 
-- $0800-$1FFF free in both banks, except in main $0800-$0A47, the room in use (`loadRoom`'s arrays, ropes and bars), and
-  $1A00-$1FFF, the best times file (`TIMES_DATA`, 512 bytes) and its 1K ProDOS buffer.
-  $2000-$5FFF DHGR pages 1 and 2 (both banks).
-- $6000-$BAFF main: the program, starting with the `MIRROR` segment (`draw.asm`, whose first instruction is `jmp main`).
-  It's about 20,500 bytes (to $B000 or so), so about 2.9K is left.
+- Main $0800-$1FFF: the room in use at $0800-$0A47 (`loadRoom`'s arrays, ropes and bars), `AUX_COPY` at $1900 (256
+  bytes: a room's level data, a name or text, copied from aux by `auxCopy`), and $1A00-$1FFF the best times file
+  (`TIMES_DATA`, 512 bytes) and its 1K ProDOS buffer. The rest is free.
+- Aux $0800-$1FFF: the level data (`LEVELS`: every room's packed data, name and text, about 1K so far, room for about
+  60 rooms). The tables that point into it (`roomLo/Hi`, `roomNameLo/Hi`, `roomTextLo/Hi`), the course lists, course
+  names and fingerprints are in main. `auxCopy` (in `MIRROR`, so it can switch RAMRD on and carry on in the aux copy)
+  reads it 256 bytes at a time.
+- $2000-$5FFF DHGR pages 1 and 2 (both banks). At the start, main's holds the file as ProDOS loaded it.
+- $6000-$BEFF main: the program, starting with the `MIRROR` segment (`draw.asm`). It's about 20,500 bytes (to $B030 or
+  so), so about 3.7K is left. ProDOS's global page is at $BF00.
 - Aux: `copyToAux` copies `MIRROR` to the same addresses, $6000 up. It must end below $8000 (the linker checks).
   $8000-$BFFF is a clean copy of the scenery: main's half of the screen, then aux's. The rest is free.
 - Zero page is shared by both banks (ALTZP is never touched), so it carries all data between the two copies.
@@ -343,7 +353,7 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   catch, the releases' starting points and speeds; `testRunner.py reach` checks them against the poses and the game
   (the catch from a jump, each release frame by frame, the drop, down passing a bar, and a chain of two).
 - **Not yet:** a room with bars (the test room has none, so the other tests are unchanged).
-- **Tutorial:** a room for it ("PRESS [ AT THE TOP OF THE SWING").
+- **Tutorial:** the LACHE room (see Tutorial).
 
 ## Falling (decided)
 
@@ -390,7 +400,7 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - Glyphs are polylines on an 11 x 16 grid (x 2 pixels a unit, so units are about square; y 1 row). One byte a point
   (y * 16 + x), $0F lifts the pen, $FF ends. A-Z, 0-9, `. : ! ?`, `^ _ < >` for the arrows, and `[` `]` for joystick
   buttons 0 and 1 (a ring with a small 0 or 1: the user's idea), so text is plain strings, and `*` for a best time (three
-  crossing lines, half height). 47 glyphs.
+  crossing lines, half height), and `,` (for the tutorial's text). 48 glyphs.
 - Style (the user's choices): as few lines as still read clearly, squared off. A is 3 lines, C is 3 (not 2). B, D, 0, S
   and I are kept apart from 8, O, O, 5 and 1 on purpose.
 - Pens: normal 2 pixels by 1 row (4 by 2 doubled, so double size looks the same, only bigger), `FONT_THIN` 1 pixel, and
@@ -448,10 +458,10 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   joystick, which repeats while held), and button 0, Return or Space to choose. A button held as a screen starts must be
   let go first (`freshButtons` takes their state then), but one pressed while it draws counts. The joystick is read by timing both paddles together
   (`readStick`), as the ROM's PREAD can only do one.
-- **The menu:** **D.H.G.RUNNER** at normal size at the top (the user's choice, no space), then TUTORIAL, STANDARD, EXPERT,
+- **The menu:** **D.H.G.RUNNER** at normal size at the top (the user's choice, no space), then TUTORIAL (where the cursor starts), STANDARD, EXPERT,
   PRACTICE, CONTROLS, QUIT (back to ProDOS at once, the user's idea), and TEST in a development build (the default;
   `-D RELEASE` leaves out the test course). The items end on the bottom row, so with TEST they start a row higher. Thin dotted
-  for what can't be chosen (a course without rooms, so far tutorial and expert); the cursor skips those. A `>` cursor.
+  for what can't be chosen (a course without rooms, so far expert); the cursor skips those. A `>` cursor.
 - **A course** plays its rooms in order (at most 12). Each starts with **its number and name typed on the bottom line**. At
   the exit: the jingle and the cheer, then `NEXT_DELAY` (1 s) after the cheer, the next room; **a button press, Space or
   Return goes on at once** (the user's idea). Time running out is as everywhere (Space or the plate to start over).
@@ -497,13 +507,33 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 - Room names are at most 17 characters ("12 " and the name fill the line) and game rooms' times at most 99 s (so a results
   line, "12 99.97*", fits in its 10 cells).
 
+## Tutorial (built: a first draft, for the user to refine in the editor)
+
+- **12 rooms** (the most a course holds), one or two new ideas each, in this order: RUN (and the plate and exit), JUMP,
+  JUMP UP (a standing jump up through a floor), VAULT, MANTLE, CLIMB, WALL RUN, ROPES (grab, climb, leap; not "ROPE":
+  `ROOM_ROPE` is taken), LOWER (walk, which stops at edges, then lower into the hang), ROLL, LACHE, FINAL (everything).
+  Claude drafted them (the user's choice) and the user refines them in the editor.
+- **No dying, no pits** (the user dropped restarting pits): each room's goal is to reach a new floor, and **no room may
+  have a way to get stuck** (the user's rule), so the text never mentions Space. A miss lands lower, with a way back up
+  (LACHE and ROLL climb their wall back to the plate: the test checks).
+- **Text instead of the name** (the user's choice): a room's `"text"` is one or two lines of at most 20 characters,
+  typed out on the bottom lines in place of "4 VAULT", in a course and in practice (where PRESS ESC TO END later
+  replaces it). With two lines the room keeps nothing below row 144 (`text_row`; the exporter and editor check, and the
+  editor shades the strip and shows the text). `roomTextLo/Hi` point at it; `startLines` (`line.asm`) types it,
+  `clearTop` clears from a row of cells higher once a room has shown two lines.
+- **JUMP UP** (the user's design): three narrow floors (3 columns, the exit's width) stacked straight up, 16 rows apart
+  (the most a jump reaches), with the exit on the top one, so running carries him too far: stop underneath and jump
+  straight up. A running jump lands on the first only from 2 of its take-off points, and on the narrow floors any
+  jump is a standing jump.
+- The font has a **comma** for it (the user's idea).
+- Steps up have to be **walls standing on walls**: the game only sees a wall "ahead" if its base is on the floor he's on
+  (`findBox`), so a second step is a wall whose base is the first one's top, as in L2.
+- Times: 30 s each, FINAL 45. The scripted runs (`testRunner.py tutorial`) take 5 to 13 s.
+
 ## Full game (planned: the user's design)
 
 - **Three courses: tutorial, standard and expert** (plus the test course, for development only). Standard and expert are each 8-12 timed rooms, played in order.
-- **Tutorial:** one tiny room per move, with a line of text saying how to do it, in the font at the top ("PRESS > TO
-  RUN", "PRESS [ TO JUMP"). Each room shows just that move: run = a single floor with the start and the exit; jump = the
-  same with a pit. **The one place he can "die":** falling into a tutorial pit restarts the room (everywhere else there's
-  still no dying).
+- **Tutorial:** built (see Tutorial).
 - **Timers:** each room has a reference time; the limit is that plus plenty of margin for standard and less for expert
   (a factor per course, to tune). A scripted run of each room in `testRunner.py`, like `course` (15.1 s now), can measure
   the reference and check the room can be finished in time.
@@ -538,13 +568,15 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   The viewer's two lines are a room too (`ROOM_VIEWER`), loaded by Tab, and so is the title screen (`ROOM_TITLE`). `playRoom` is
   the room being played; it starts as `ROOM_PLAY` (`"play"` in `levels.json`), which the tests start straight into.
   Room names are capitals, digits and spaces (they'll be shown in the font), all different; the viewer's is first.
+  A name can't make a `ROOM_*` constant the code already has (ROPE, BOX, WALL ...: the exporter refuses it).
+  A room's own text (`"text"`, one or two lines) is shown in place of its name: see Tutorial.
   Each room has a course (test, tutorial, standard, expert; the viewer's none), in file order: `courseLo/Hi` point at
   each course's room numbers, ending with $FF. The test course has the test room.
   The tests read the same file, and make variations by editing a room and writing it over the program's (`with_room`).
-  Still to come: several plates, a reference time per course, restarting pits, tutorial text.
+  Still to come: several plates, a reference time per course.
 
 ## Next steps
 
 1. HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s, and a room with bars.
 2. The full game (above): the level format, editor, title screen, menus, room selection, courses and practice are built;
-   next pits that restart and tutorial text, then reference times.
+   the tutorial's first draft is in; next the user's changes to it, then reference times.

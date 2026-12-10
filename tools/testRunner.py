@@ -76,7 +76,7 @@ def assemble():
     (BUILD / "levelData.asm").write_bytes(levels)
     subprocess.run(["cl65", "-g", "--asm-include-dir", "../src", "--asm-include-dir", ".",
                     "-t", "apple2", "-u", "__EXEHDR__", "../src/game.asm", "apple2.lib",
-                    "-o", "test.apple2", "-C", "../src/start6000.cfg", "-Ln", "test.lbl"],
+                    "-o", "test.apple2", "-C", "../src/start2000.cfg", "-Ln", "test.lbl"],
                    check=True, cwd=BUILD)
     labels = {}
     for line in (BUILD / "test.lbl").read_text().splitlines():
@@ -144,7 +144,7 @@ def figure(offsets, front, x, y, left):
 
 
 def test_draw(program, labels):
-    m = Machine(program)
+    m = boot(program, labels)
     m.io(0xC000, True)                  # CLR80COL
     m.call(labels["copyToAux"])
     # Scenery to put back: at random, some of it behind him
@@ -205,7 +205,7 @@ def test_draw(program, labels):
 def test_font(program, labels, png):
     """Text in every style at both sizes, against font.py's draw()."""
     import font
-    m = Machine(program)
+    m = boot(program, labels)
     m.io(0xC000, True)                  # CLR80COL
     m.call(labels["copyToAux"])
     styles = {"normal": 0, "thin": 0x40, "dotted": 0x20, "thin dotted": 0x60}
@@ -258,19 +258,20 @@ def test_font(program, labels, png):
 class Game:
     START_ON_TITLE = 0
 
-    def __init__(self, program, labels, joystick=True, flat=False, files=None):
+    def __init__(self, program, labels, joystick=True, flat=False, files=None, room=None):
         """flat: one floor right across on row 121 instead of the room.
-        files: what's on the disk (name -> bytes), for the best times."""
+        files: what's on the disk (name -> bytes), for the best times.
+        room: the room to play (its number), if not the test room."""
         self.labels = labels
         self.lines = {}
         self.joystick = joystick
-        self.m = Machine(program, 128 if joystick else 255)
+        self.m = boot(program, labels, paddle=128 if joystick else 255)
         self.m.files = {name: bytearray(data) for name, data in (files or {}).items()}
-        # Always the test room, whichever room levels.json says the game plays,
-        # and straight into it (TitleGame has the title screen)
-        self.m.main[labels["playRoom"]] = TEST_ROOM
+        # The test room, whichever room levels.json says the game plays, and
+        # straight into it (TitleGame has the title screen)
+        self.m.main[labels["playRoom"]] = TEST_ROOM if room is None else room
         self.m.main[labels["startOnTitle"]] = self.START_ON_TITLE
-        self.pc = 0x6000
+        self.pc = labels["main"]
         self.sounds = []        # (move, step, SND_*) for each sound started
         self.skip_wait = True   # False to run every cycle of waitVBL
         self.slow = set()       # flips that may come late (see press)
@@ -413,8 +414,9 @@ class Game:
             if exit_row:
                 out |= {(x, y) for x in range(exit_col * 7, exit_col * 7 + 21)
                         for y in range(exit_row - EXIT_HEIGHT, exit_row)}
-            if self.get("roomFlags") & 0x80:
-                out |= {(x, y) for x in range(560) for y in range(LINE_TOP, 192)}
+            if self.get("roomFlags") & 0x80:        # (two lines of its own text: a row of cells higher)
+                top = LINE_TOP - 24 * max(0, len(ROOMS[key].get("text", [])) - 1)
+                out |= {(x, y) for x in range(560) for y in range(top, 192)}
             self.changed[key] = out
         return self.changed[key]
 
@@ -1067,13 +1069,33 @@ def stand_at(game, x, row, left=False):
     game.skip(3)
 
 
+def file_offset(labels, address):
+    """Where an address (where it runs) is in the program file, which loads
+    at $2000 (start2000.cfg)."""
+    for segment in ("LEVELS", "MIRROR", "AUXDATA", "CODE"):
+        run, size = labels[f"__{segment}_RUN__"], labels[f"__{segment}_SIZE__"]
+        if run <= address < run + size:
+            return address - run + labels[f"__{segment}_LOAD__"] - 0x2000
+    raise ValueError(f"${address:04X} isn't in the program")
+
+
+def boot(program, labels, **kwargs):
+    """A Machine with the program loaded and its startup run: everything is
+    where it runs, but nothing else has happened."""
+    m = Machine(program, **kwargs)
+    pc = 0x2000
+    while pc != labels["main"]:
+        pc = m.step(pc)
+    return m
+
+
 def with_room(program, labels, room, index=TEST_ROOM):
     """The program with room index replaced by room (a levels.json room). It
     must encode to the same length."""
     old, new = el.encode(ROOMS[index]), el.encode(room)
     assert len(old) == len(new), "with_room: the room must keep its size"
     prog = bytearray(program)
-    a = labels[el.label(index)] - 0x6000
+    a = file_offset(labels, labels[el.label(index)])
     prog[a:a + len(new)] = new
     return prog
 
@@ -1787,7 +1809,7 @@ def room_game(program, labels, room):
     """A game playing room (a levels.json room no bigger than the test room)."""
     prog, data = bytearray(program), el.encode(room)
     assert len(data) <= len(el.encode(ROOMS[TEST_ROOM]))
-    a = labels[el.label(TEST_ROOM)] - 0x6000
+    a = file_offset(labels, labels[el.label(TEST_ROOM)])
     prog[a:a + len(data)] = data
     return Game(prog, labels)
 
@@ -2021,13 +2043,13 @@ def test_title(program, labels, png):
     game.skip(30)
     game.m.button0 = 1
     game.screen()
-    assert not game.get("onTitle") and game.m.pixels(1) == menu_pixels(1), "a button didn't go to the menu"
+    assert not game.get("onTitle") and game.m.pixels(1) == menu_pixels(0), "a button didn't go to the menu"
     game.m.button0 = 0
     for key in (0xC1, KEY_SPACE, KEY_LEFT, KEY_TAB):
         game = TitleGame(program, labels)
         game.skip(10)
         game.screen(key)
-        assert not game.get("onTitle") and game.m.pixels(1) == menu_pixels(1), hex(key)
+        assert not game.get("onTitle") and game.m.pixels(1) == menu_pixels(0), hex(key)
     game = TitleGame(program, labels)
     game.check_quit()
     # Esc in the game with a button held (walking): the title waits for it to
@@ -2159,14 +2181,14 @@ def test_menu(program, labels, png):
 
     # The standard course cut down to LEVEL 1 alone, however many rooms it has
     prog = with_room(program, labels, room, level)
-    at = labels["standardRooms"] - 0x6000
+    at = file_offset(labels, labels["standardRooms"])
     prog[at:at + 2] = bytes([level, 0xFF])
     game = TitleGame(prog, labels)
     game.skip(10)
     game.screen(0xC1)
-    assert game.m.pixels(1) == menu_pixels(1), "the menu"
-    for key, cursor in ((KEY_DOWN, 3), (KEY_DOWN, 4), (KEY_DOWN, 5), (KEY_DOWN, 6), (KEY_DOWN, 6), (KEY_UP, 5),
-                        (KEY_UP, 4), (KEY_UP, 3), (KEY_UP, 1), (KEY_UP, 1)):
+    assert game.m.pixels(1) == menu_pixels(0), "the menu"
+    for key, cursor in ((KEY_DOWN, 1), (KEY_DOWN, 3), (KEY_DOWN, 4), (KEY_DOWN, 5), (KEY_DOWN, 6), (KEY_DOWN, 6),
+                        (KEY_UP, 5), (KEY_UP, 4), (KEY_UP, 3), (KEY_UP, 1), (KEY_UP, 0), (KEY_UP, 0), (KEY_DOWN, 1)):
         game.screen(key)
         assert game.get("menuCursor") == cursor and game.m.pixels(1) == menu_pixels(cursor), \
             f"cursor {game.get('menuCursor')}, not {cursor}"
@@ -2345,7 +2367,7 @@ def test_save(program, labels):
     room = copy.deepcopy(ROOMS[level])
     room["exit"] = [room["start"][1], 20]        # on the bottom floor, past the plate
     prog = with_room(program, labels, room, level)
-    at = labels["standardRooms"] - 0x6000
+    at = file_offset(labels, labels["standardRooms"])
     prog[at:at + 2] = bytes([level, 0xFF])
     standard = el.COURSES.index("standard")
     m_word = lambda game, lo, hi, i: game.m.main[labels[lo] + i] + 256 * game.m.main[labels[hi] + i]
@@ -2398,6 +2420,7 @@ def test_save(program, labels):
     assert bests(game) == ([0xFFFF] * len(ROOMS), [0xFFFF] * len(el.COURSES))
     game.skip(10)
     game.screen(0xC1)
+    game.screen(KEY_DOWN)                   # STANDARD
     assert not game.m.files, "saved with nothing to save"
     game.leave_screen(KEY_RETURN)
     game.skip(4)
@@ -2420,6 +2443,7 @@ def test_save(program, labels):
     assert bests(game) == (rooms, courses), "the times read back"
     game.skip(10)
     game.screen(0xC1)
+    game.screen(KEY_DOWN)                   # STANDARD
     game.leave_screen(KEY_RETURN)
     game.skip(6)
     assert tick(game, 1) == tick(game, 2) == tick_at(game, t), "the tick from the file"
@@ -2445,6 +2469,7 @@ def test_save(program, labels):
     game.m.write_protected = True
     game.skip(10)
     game.screen(0xC1)
+    game.screen(KEY_DOWN)                   # STANDARD
     play(game)
     assert not game.m.files and not game.m.open_files and not game.get("timesDirty")
     assert game.m.pixels(1) == menu_pixels(1), "the menu after a failed save"
@@ -2457,13 +2482,238 @@ def test_save(program, labels):
     print(f"save: the file ({len(gone) - 4} bytes), read back, a short file, write-protected, quitting; the tick")
 
 
+class Player:
+    """Plays a room with a script, like a player would (test_tutorial)."""
+
+    def __init__(self, game, name):
+        self.game, self.name = game, name
+        self.frames = 0                 # game frames with the timer running
+
+    def go(self, direction, until, up=0, jump=False, run=True, limit=400):
+        """Hold a direction (and up or down), pressing jump for the first 2
+        game frames, until until() is true."""
+        game = self.game
+        game.hold(direction, run, up)
+        for i in range(limit):
+            game.m.button0 = int(jump and i < 2)
+            if until():
+                game.m.button0 = 0
+                return
+            game.skip(1)
+            self.frames += bool(game.get("timerOn"))
+        raise AssertionError(f"{self.name}: stuck at {game.x},{game.y} ({game.move})")
+
+    def on(self, row):
+        """Standing on the floor on this row."""
+        game = self.game
+        return lambda: (game.get("dropState") == 0 and game.y == row - 1
+                        and game.move not in ("vault", "climb", "mantle", "lower"))
+
+    def wait(self, frames):
+        self.game.hold(0)
+        self.game.skip(frames)
+
+    def exit(self, direction):
+        """On to the exit: the timer stops there with the exit open."""
+        game = self.game
+        self.go(direction, lambda: not game.get("timerOn") and game.get("exitOpen"))
+        assert game.get("cheerPending") or game.move in ("cheer", "stop"), f"{self.name}: not at the exit"
+        return self.frames
+
+
+def tutorial_runs():
+    """A run through each tutorial room: name -> script(player)."""
+    runs = {}
+
+    def run(name):
+        def add(f):
+            runs[name] = f
+            return f
+        return add
+
+    @run("RUN")
+    def _(p):
+        p.exit(1)
+
+    @run("JUMP")
+    def _(p):
+        g = p.game
+        p.go(1, lambda: g.x > 180)
+        p.go(1, p.on(132), jump=True)                   # onto the step
+        p.go(1, lambda: g.x > 300)
+        p.go(1, lambda: p.on(132)() and g.x > 330, jump=True)     # over the gap
+        p.exit(1)
+
+    @run("JUMP UP")
+    def _(p):
+        g = p.game
+        p.go(1, lambda: g.x > 220)
+        p.go(1, lambda: g.x >= 270, run=False)          # walk under the stack of floors
+        for row in (128, 112, 96):                      # and straight up it
+            p.go(0, lambda: g.move == "stand")
+            p.go(0, p.on(row), jump=True)
+        p.exit(0)                                       # the exit is on the top one
+
+    @run("VAULT")
+    def _(p):
+        g = p.game
+        for x in (170, 310):
+            p.go(1, lambda: g.x > x)
+            p.go(1, lambda: g.move == "vault", jump=True)
+            p.go(1, lambda: g.move == "run")
+        p.exit(1)
+
+    @run("MANTLE")
+    def _(p):
+        g = p.game
+        for row in (124, 104):
+            p.go(1, lambda: g.move == "mantle", up=1)
+            p.go(1, p.on(row))
+        p.exit(1)
+
+    @run("CLIMB")
+    def _(p):
+        g = p.game
+        for row in (110, 80):
+            p.go(1, lambda: g.move == "climb", up=1)
+            p.go(0, p.on(row), up=1)
+        p.exit(1)
+
+    @run("WALL RUN")
+    def _(p):
+        g = p.game
+        p.go(1, lambda: g.x > 300)
+        p.go(1, lambda: g.move == "wallrun", jump=True)
+        p.go(0, p.on(98), up=1)
+        p.exit(1)
+
+    @run("ROPES")
+    def _(p):
+        g = p.game
+        p.go(1, lambda: g.move == "ropeup", up=1)
+        p.go(0, lambda: g.y < 75, up=1)
+        p.go(1, p.on(79), jump=True)                    # leap to the floor
+        p.exit(1)
+
+    @run("LOWER")
+    def _(p):
+        g = p.game
+        p.go(1, lambda: g.move == "climb", up=1)
+        p.go(0, p.on(110), up=1)
+        p.go(1, lambda: g.move == "stand" and g.x > 200, run=False)     # the walk stops at the edge
+        p.go(-1, lambda: g.move == "pivot", run=False)
+        p.go(0, lambda: g.move == "stand")
+        p.go(0, lambda: g.move == "lower", up=-1)
+        p.go(0, lambda: g.move == "climb" and g.get("stepIndex") == 2, up=-1)    # hanging
+        p.wait(2)
+        p.go(0, lambda: g.move in ("letgo", "fall"), up=-1)
+        p.go(0, p.on(144))
+        p.exit(1)
+
+    @run("ROLL")
+    def _(p):
+        g = p.game
+        p.go(1, lambda: g.get("dropState") != 0)
+        p.go(1, lambda: g.move == "roll", up=-1)
+        p.go(1, lambda: g.move == "run")
+        p.exit(1)
+
+    @run("LACHE")
+    def _(p):
+        g = p.game
+        p.go(1, lambda: g.x > 160)
+        p.go(1, lambda: g.move == "lache", jump=True)
+        p.go(1, lambda: g.get("stepIndex") == 2)        # Sweep: on time
+        p.go(1, lambda: g.move != "lache", jump=True)
+        p.go(1, p.on(100))
+        p.exit(1)
+
+    @run("FINAL")
+    def _(p):
+        g = p.game
+        p.go(1, lambda: g.x > 100)
+        p.go(1, lambda: g.move == "vault", jump=True)
+        p.go(1, lambda: g.move == "mantle", up=1)
+        p.go(1, p.on(148))
+        p.go(1, lambda: g.move == "climb", up=1)
+        p.go(0, p.on(118), up=1)
+        p.go(1, lambda: g.x > 335)
+        p.go(1, lambda: g.move == "ropeup", up=1, jump=True)    # jump to the rope
+        p.go(0, lambda: g.y < 72, up=1)
+        p.go(1, p.on(76), jump=True)
+        p.exit(1)
+
+    return runs
+
+
+def back_up(p, wall_row, plate_x):
+    """From the bottom floor at the right, climb the wall at the left back to
+    the plate (so a miss can't leave him stuck)."""
+    g = p.game
+    p.go(-1, lambda: g.move == "climb", up=1)
+    p.go(0, p.on(wall_row), up=1)
+    p.go(-1, lambda: g.x < plate_x)
+    p.wait(4)
+    assert g.get("timerOn"), f"{p.name}: didn't get back to the plate"
+
+
+def test_tutorial(program, labels):
+    """Each tutorial room: a scripted run to the exit within its time, a way
+    back up where a miss lands lower, and its text on the bottom lines."""
+    import font
+    names = [room["name"] for room in ROOMS]
+    tutorial = [room for room in ROOMS if room.get("course") == "tutorial"]
+    runs = tutorial_runs()
+    assert [room["name"] for room in tutorial] == list(runs), "a tutorial room without a run, or out of order"
+    times = []
+    for room in tutorial:
+        p = Player(Game(program, labels, room=names.index(room["name"])), room["name"])
+        runs[room["name"]](p)
+        assert p.frames < room["time"] * 30, f"{room['name']}: {p.frames / 30:.1f} s, over {room['time']}"
+        times.append(f"{room['name'].lower()} {p.frames / 30:.1f}")
+    print("tutorial: " + ", ".join(times) + " s")
+
+    # A miss lands on the bottom floor: there's a way back up to the plate
+    for name, wall_row in (("LACHE", 110), ("ROLL", 110)):
+        room = ROOMS[names.index(name)]
+        p = Player(Game(program, labels, room=names.index(name)), name)
+        g = p.game
+        p.go(1, lambda: g.get("dropState") != 0)       # off the end
+        p.go(1, p.on(144))
+        p.go(1, lambda: g.x > 330)
+        back_up(p, wall_row, room["plate"][1] * 7 + 10)
+
+    # In the course, each room's text in place of its name: one or two lines
+    game = TitleGame(program, labels)
+    game.skip(10)
+    game.screen(0xC1)
+    assert game.get("menuCursor") == 0
+    game.leave_screen(KEY_RETURN)
+    for i in (0, len(tutorial) - 1):                 # two lines, then one
+        room = tutorial[i]
+        if i:
+            game.m.main[labels["courseStep"]] = i - 1         # (going on adds one)
+            game.m.main[labels["roomDone"]] = 0x80
+            game.m.button0 = 1
+            game.run_until(lambda: game.get("roomIndex") == names.index(room["name"]) and not game.get("newScene"))
+            game.m.button0 = 0
+        text = room["text"]
+        game.skip(4 * sum(map(len, text)) + 12)
+        want = set()
+        for row, line in zip(range(8 - len(text), 8), text):
+            want |= font.draw(line, (20 - len(line)) // 2, row)
+        got = {p for p in game.m.pixels(1 + game.m.page2) if p[1] >= LINE_TOP - 24 * (len(text) - 1)}
+        assert got == want, f"{room['name']}: its text"
+    print("tutorial: a way back up after a miss, and the text on the bottom lines")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Test the game in a simulated Apple IIe")
-    parser.add_argument("tests", nargs="*", metavar="draw font viewer play room course reach title menu save")
+    parser.add_argument("tests", nargs="*", metavar="draw font viewer play room course reach title menu save tutorial")
     parser.add_argument("--png", type=Path, help="folder to save pictures in")
     args = parser.parse_args()
-    if set(args.tests) - {"draw", "font", "viewer", "play", "room", "course", "reach", "title", "menu", "save"}:
-        parser.error("the tests are draw, font, viewer, play, room, course, reach, title, menu and save")
+    if set(args.tests) - {"draw", "font", "viewer", "play", "room", "course", "reach", "title", "menu", "save", "tutorial"}:
+        parser.error("the tests are draw, font, viewer, play, room, course, reach, title, menu, save and tutorial")
     if args.png:
         args.png.mkdir(parents=True, exist_ok=True)
     program, labels = assemble()
@@ -2488,6 +2738,8 @@ def main():
         test_menu(program, labels, args.png)
     if not args.tests or "save" in args.tests:
         test_save(program, labels)
+    if not args.tests or "tutorial" in args.tests:
+        test_tutorial(program, labels)
     print("all passed")
 
 

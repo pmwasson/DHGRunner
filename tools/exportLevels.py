@@ -24,6 +24,14 @@ LINE_ROW, so the bottom row of font cells is free for a line of text (the
 room's name in a course, PRESS ESC TO END in practice). roomNameLo/Hi point at
 each room's name.
 
+A room can have its own text ("text": one or two lines of at most 20
+characters, the tutorial's), shown in place of its name. With two lines,
+nothing goes below row LINE_ROW - 24 either. roomTextLo/Hi point at each
+room's: its lines, each ending with 0, then a 0 (high byte 0: none).
+
+The rooms, their names and their text are in the LEVELS segment, which the
+game copies to aux at the start (start2000.cfg); the tables are in main.
+
 Rooms belong to a course ("course": test, tutorial, standard or expert; the
 viewer's has none), played in the order they're in the file. courseLo/Hi
 point at each course's list of room numbers, ending with $FF.
@@ -53,6 +61,10 @@ TOP_ROW = 6             # the highest row a timed room uses: the time bar is
 EXIT_HEIGHT = 28        # course.asm
 LINE_ROW = 168          # the lowest row a game room uses: the font's bottom row of
                         # cells (from 168) has its glyphs from row 172
+RESERVED = {"BAR", "BOX", "FLOOR", "ROPE", "WALL", "HEADER_SIZE", "RAM", "RAM_END",    # room.asm's ROOM_*
+            "COUNT", "PLAY"}                                                        # and this file's
+LINE_MAX = 20           # line.asm: cells across
+FONT_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:!?^_<>[]*")
 MAX_COURSE_ROOMS = 12   # the room selection and results screens show 12
 MAX_NAME = 17           # a course shows "12 NAME" on the bottom line (20 cells)
 MAX_TIME = 99           # seconds: the results show "12 99.97*" in 10 cells
@@ -143,8 +155,14 @@ def check(room):
         fail("a course room needs a plate, an exit and a time")
     if room.get("course", "test") not in COURSES:
         fail(f"course {room['course']!r}: not one of {', '.join(COURSES)}")
-    if needs_line(room) and lowest_row(room) > LINE_ROW:
-        fail(f"row {lowest_row(room)}: nothing can go below row {LINE_ROW} (the bottom line is for text)")
+    text = room.get("text", [])
+    if text and not needs_line(room):
+        fail("text: only in the game's rooms (tutorial, standard, expert)")
+    if len(text) > 2 or any(not line or len(line) > LINE_MAX or set(line) - FONT_CHARS for line in text):
+        fail(f"text {text}: one or two lines of 1 to {LINE_MAX} characters the font has")
+    if needs_line(room) and lowest_row(room) > text_row(room):
+        fail(f"row {lowest_row(room)}: nothing can go below row {text_row(room)} (the bottom "
+             + ("lines are" if len(text) > 1 else "line is") + " for text)")
     if room.get("time") and highest_row(room) < TOP_ROW:
         fail(f"row {highest_row(room)}: nothing can go above row {TOP_ROW} (the time bar and its tick)")
     if needs_line(room) and room.get("time", 0) > MAX_TIME:
@@ -176,6 +194,12 @@ def highest_row(room):
     rows += [room["plate"][0] - 2] if "plate" in room else []
     rows += [room["exit"][0] - EXIT_HEIGHT] if "exit" in room else []
     return min(rows)
+
+
+def text_row(room):
+    """The lowest row a game room can use: the bottom line of text, or two
+    lines for a room with two lines of its own text."""
+    return LINE_ROW - 24 * max(0, len(room.get("text", [])) - 1)
 
 
 def needs_line(room):
@@ -241,6 +265,8 @@ def asm(data):
             raise ValueError(f"two rooms called {name!r}")
         if not name or set(name) - set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 "):
             raise ValueError(f"room name {name!r}: capitals, digits and spaces only (it's shown in the font)")
+        if name.replace(" ", "_") in RESERVED:
+            raise ValueError(f"room name {name!r}: ROOM_{name.replace(' ', '_')} already means something in the code")
     if names[0] != "VIEWER":
         raise ValueError("the first room must be the viewer's")
     if "TITLE" not in names or rooms[names.index("TITLE")].get("course"):
@@ -272,8 +298,19 @@ def asm(data):
     for half, op in (("roomNameLo", "<"), ("roomNameHi", ">")):
         lines.append(f"{half}:")
         lines += [f"    .byte   {op}{label(i)}Name" for i in range(len(rooms))]
+    # The names, text and rooms are in aux (LEVELS: copyLevels, auxCopy)
+    aux = ["", '.segment "LEVELS"']
     for i, room in enumerate(rooms):
-        lines.append(f"{label(i)}Name:".ljust(16) + f'.byte   "{room["name"]}",0')
+        aux.append(f"{label(i)}Name:".ljust(16) + f'.byte   "{room["name"]}",0')
+    # Each room's own text: its lines, each ending with 0, then a 0
+    for half, op in (("roomTextLo", "<"), ("roomTextHi", ">")):
+        lines.append(f"{half}:")
+        lines += [f"    .byte   {op}{label(i)}Text" if room.get("text") else "    .byte   0"
+                  for i, room in enumerate(rooms)]
+    for i, room in enumerate(rooms):
+        if room.get("text"):
+            aux.append(f"{label(i)}Text:".ljust(16) + ".byte   "
+                       + ",".join(f'"{line}",0' for line in room["text"]) + ",0")
     lines.append("")
     for half, op in (("courseNameLo", "<"), ("courseNameHi", ">")):
         lines.append(f"{half}:")
@@ -289,10 +326,10 @@ def asm(data):
     lines.append("courseIdHi:".ljust(16) + ".byte   " + ",".join(f"${i >> 8:02X}" for i in ids))
     for i, room in enumerate(rooms):
         data = encode(room)
-        lines.append(f"\n{label(i)}:".ljust(17) + f"; {room['name']}")
+        aux.append(f"\n{label(i)}:".ljust(17) + f"; {room['name']}")
         for j in range(0, len(data), 16):
-            lines.append("    .byte   " + ",".join(f"${b:02X}" for b in data[j:j + 16]))
-    return "\n".join(lines) + "\n"
+            aux.append("    .byte   " + ",".join(f"${b:02X}" for b in data[j:j + 16]))
+    return "\n".join(lines + aux + ["", '.segment "CODE"']) + "\n"
 
 
 def main():

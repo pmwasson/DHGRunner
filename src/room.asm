@@ -50,7 +50,8 @@ floorWalkRightHi= floorWalkRightLo+MAX_FLOORS
 ropes           = floorWalkRightHi+MAX_FLOORS
 lbars           = ropes+(MAX_ROPES+1)*ROPE_SIZE ; bar.asm's records
 ROOM_RAM_END    = lbars+(MAX_LBARS+1)*LBAR_SIZE
-.assert ROOM_RAM_END <= $2000, error, "the room doesn't fit below the screen"
+AUX_COPY        = $1900         ; auxCopy: a room's level data, a name or text
+.assert ROOM_RAM_END <= AUX_COPY, error, "the room runs into AUX_COPY"
 
 ; Elements in the level data (exportLevels.py)
 ROOM_FLOOR      = 1
@@ -554,9 +555,12 @@ left:
 .proc   loadRoom
     sta     roomIndex
     tax
-    lda     roomLo,x
+    lda     roomLo,x            ; its level data, from aux (it's under 256 bytes:
+    ldy     roomHi,x            ; exportLevels.py checks)
+    jsr     auxCopy
+    lda     #<AUX_COPY
     sta     roomPtr
-    lda     roomHi,x
+    lda     #>AUX_COPY
     sta     roomPtr+1
     ldy     #0
 :

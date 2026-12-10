@@ -130,8 +130,10 @@ const MAX_BARS = 8;
 const JUMP_ROWS = (() => { let v = -PHYS.jumpSpeed, y = 0, top = 0; while (v < 0) { v += PHYS.gravity; y += v; top = Math.min(top, y); } return Math.floor(-top / 16); })();
 
 // Game rooms leave the font's bottom row of cells free for a line of text
-// (exportLevels.py: LINE_ROW, lowest_row, needs_line, TOP_ROW, highest_row)
-const LINE_ROW = 168, MAX_NAME = 17, MAX_COURSE_ROOMS = 12, MAX_TIME = 99, TOP_ROW = 6;
+// (exportLevels.py: LINE_ROW, lowest_row, needs_line, TOP_ROW, highest_row, text_row, FONT_CHARS)
+const LINE_ROW = 168, MAX_NAME = 17, MAX_COURSE_ROOMS = 12, MAX_TIME = 99, TOP_ROW = 6, LINE_MAX = 20;
+const FONT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:!?^_<>[]*";
+const textRow = r => LINE_ROW - 24 * Math.max(0, (r.text || []).length - 1);
 function highestRow(r) {
   return Math.min(...(r.floors || []).map(f => f[0]), ...(r.boxes || []).map(b => b[0] - BOX_HEIGHT),
     ...(r.walls || []).map(w => w[0]), ...(r.ropes || []).map(p => p[1]), ...(r.bars || []).map(b => b[0]),
@@ -188,7 +190,12 @@ function check(room) {
   if ("time" in room && Math.floor(COLUMNS * 7 * 256 / (room.time * FRAMES)) >= 7 * 256) out.push("time: too short for the bar");
   const size = 14 + 4 * (f.length + b.length + r.length) + 5 * w.length + 3 * bars.length + 1;
   if (size > 256) out.push(`${size} bytes, more than loadRoom can read (256)`);
-  if (needsLine(room) && lowestRow(room) > LINE_ROW) out.push(`row ${lowestRow(room)}: nothing can go below row ${LINE_ROW} (the bottom line is for text)`);
+  const text = room.text || [];
+  if (text.length && !needsLine(room)) out.push("text: only in the game's rooms (tutorial, standard, expert)");
+  if (text.length > 2 || text.some(t => !t || t.length > LINE_MAX || [...t].some(c => !FONT_CHARS.includes(c))))
+    out.push(`text: one or two lines of 1 to ${LINE_MAX} characters the font has`);
+  if (needsLine(room) && lowestRow(room) > textRow(room))
+    out.push(`row ${lowestRow(room)}: nothing can go below row ${textRow(room)} (the bottom ${text.length > 1 ? "lines are" : "line is"} for text)`);
   if (room.time && highestRow(room) < TOP_ROW) out.push(`row ${highestRow(room)}: nothing can go above row ${TOP_ROW} (the time bar and its tick)`);
   if (needsLine(room) && (room.time || 0) > MAX_TIME) out.push(`time: at most ${MAX_TIME} seconds`);
   if (needsLine(room) && room.name !== "TITLE" && room.name.length > MAX_NAME) out.push(`name: at most ${MAX_NAME} characters (it's shown on the bottom line)`);
@@ -281,10 +288,14 @@ function mrect(x0, y0, x1, y1, color, fill) {   // in screen pixels and rows, in
 
 function drawMarks(r) {
   marks.clearRect(0, 0, 1120, 768);
-  if (needsLine(r)) {     // kept free for a line of text
-    marks.fillStyle = "rgba(255,200,80,.10)"; marks.fillRect(0, (LINE_ROW + 1) * SY, 1120, 768);
+  if (needsLine(r)) {     // kept free for a line of text, or two of the room's own
+    const top = textRow(r), text = r.text || [];
+    marks.fillStyle = "rgba(255,200,80,.10)"; marks.fillRect(0, (top + 1) * SY, 1120, 768);
     marks.fillStyle = "rgba(255,200,80,.6)"; marks.font = "12px sans-serif";
-    marks.fillText("the bottom line of text: nothing below row " + LINE_ROW, 8, (LINE_ROW + 1) * SY + 26);
+    marks.fillText((text.length > 1 ? "the bottom lines of text" : "the bottom line of text") + ": nothing below row " + top, 8, (top + 1) * SY + 26);
+    marks.font = "bold 16px monospace"; marks.textAlign = "center";
+    text.forEach((t, i) => marks.fillText(t, 560, (LINE_ROW + 24 * (i + 1 - text.length) + 16) * SY));
+    marks.textAlign = "left";
   }
   if (grid) {
     marks.fillStyle = "rgba(120,140,160,.16)";
@@ -641,6 +652,12 @@ function renderRoomProps() {
   s.onchange = () => { changed(); r.course = s.value; render(); };
   l.append(s); el.append(l);
   el.append(field("Time (s)", r.time ?? "", v => { if (v) r.time = v; else delete r.time; }, "number"));
+  for (const i of [0, 1])         // the room's own text, in place of its name (the tutorial's)
+    el.append(field(`Text line ${i + 1}`, (r.text || [])[i] ?? "", v => {
+      const text = [...(r.text || [])]; text[i] = v.toUpperCase();
+      const kept = text.filter(t => t);
+      if (kept.length) r.text = kept; else delete r.text;
+    }));
   const n = document.createElement("label"); n.textContent = "Note";
   const ta = document.createElement("textarea"); ta.value = r.note || "";
   ta.onchange = () => { changed(); if (ta.value) r.note = ta.value; else delete r.note; render(); };
@@ -786,7 +803,7 @@ function serialize(d) {
     for (let i = 0; i < items.length; i += 5) out.push(items.slice(i, i + 5).map(line).join(", "));
     return out.length <= 1 ? `[${out.join("")}]` : `[\n    ${out.join(",\n    ")}\n   ]`;
   };
-  const ORDER = ["name", "course", "note", "start", "plate", "exit", "time", "boxes", "floors", "walls", "ropes", "bars"];
+  const ORDER = ["name", "course", "text", "note", "start", "plate", "exit", "time", "boxes", "floors", "walls", "ropes", "bars"];
   const room = r => {
     const keys = [...ORDER.filter(k => k in r), ...Object.keys(r).filter(k => !ORDER.includes(k))];
     return "  {\n" + keys.map(k => `   ${JSON.stringify(k)}: ${MANY.includes(k) ? list(r[k]) : line(r[k])}`).join(",\n") + "\n  }";
