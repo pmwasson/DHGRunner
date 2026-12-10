@@ -77,7 +77,7 @@ textarea{width:100%;min-height:60px;font:13px Inter,sans-serif;background:#22262
         <h2>Keys</h2>
         <p class="note">
           <kbd>V</kbd> select, <kbd>F</kbd> floor, <kbd>B</kbd> box, <kbd>W</kbd> wall, <kbd>R</kbd> rope,
-          <kbd>P</kbd> plate, <kbd>E</kbd> exit, <kbd>S</kbd> start, <kbd>G</kbd> grid.<br>
+          <kbd>P</kbd> plate, <kbd>E</kbd> exit, <kbd>S</kbd> start, <kbd>G</kbd> grid, <kbd>J</kbd> reach.<br>
           Selected: arrows move it (a column, or a row; <kbd>Shift</kbd> 8 rows), <kbd>Delete</kbd> removes it.
           Drag an end of a floor, wall or rope to stretch it.<br>
           <kbd>Ctrl Z</kbd> undo, <kbd>Ctrl Y</kbd> redo, <kbd>Ctrl S</kbd> save.
@@ -113,6 +113,13 @@ const EXIT_COLUMNS = 3, EXIT_HEIGHT = 28, FRAMES = 30;
 const COURSES = ["test", "tutorial", "standard", "expert"];
 // Heights a wall can be got over by (ledge.asm, room.asm)
 const MANTLE_MIN = 10, LEDGE_MIN = 27, LEDGE_MAX = 42, WALLRUN_MAX = 48;
+// Jumping and falling, in 1/16 pixels and rows a game frame: JUMP_SPEED and RJUMP_FORWARD (player.asm),
+// GRAVITY and MAX_FALL (game.asm), BOX_MARGIN in pixels (room.asm), and MIN_X and MAX_X, the furthest
+// his hips go toward the screen's sides (player.asm). testRunner.py reach checks these
+// against the game, measured frame by frame.
+const PHYS = {jumpSpeed: 48, forward: 32, gravity: 4, maxFall: 124, boxMargin: 4, minX: 32, maxX: 527};
+// The highest floor a jump lands on: 16 rows up (the top of the jump is 16 1/2)
+const JUMP_ROWS = (() => { let v = -PHYS.jumpSpeed, y = 0, top = 0; while (v < 0) { v += PHYS.gravity; y += v; top = Math.min(top, y); } return Math.floor(-top / 16); })();
 
 function check(room) {
   const out = [], f = room.floors || [], b = room.boxes || [], w = room.walls || [], r = room.ropes || [];
@@ -178,7 +185,7 @@ function wayOver(height) {
 // ---------------------------------------------------------------------------
 // State
 // ---------------------------------------------------------------------------
-let data = null, handle = null, cur = 1, sel = null, tool = "select", grid = true;
+let data = null, handle = null, cur = 1, sel = null, tool = "select", grid = true, reach = true;
 let undoStack = [], redoStack = [], dirty = false, drag = null, hover = null;
 const $ = id => document.getElementById(id);
 const room = () => data.rooms[cur];
@@ -247,9 +254,26 @@ function drawMarks(r) {
   marks.beginPath(); marks.ellipse(fx, fy - 22 * SY, 2.2 * SX, 2 * SY, 0, 0, 7); marks.fill();
   marks.beginPath(); marks.moveTo(fx + face * 6 * SX, fy - 10 * SY); marks.lineTo(fx + face * 10 * SX, fy - 10 * SY);
   marks.lineTo(fx + face * 8 * SX, fy - 12 * SY); marks.stroke();
+  if (reach && sel && ["floors", "boxes", "walls"].includes(sel.kind)) drawReach(r, reachFrom(r, sel));
   if (sel) { const b = bounds(r, sel); if (b) mrect(b[0], b[1], b[2], b[3], "#14f53c"); }
   if (drag && drag.preview) { const b = bounds(drag.preview.room, drag.preview.sel); if (b) mrect(b[0], b[1], b[2], b[3], "rgba(20,245,60,.35)", true); }
   if (hover && tool === "select" && !drag) { const h = hit(r, hover); if (h && !same(h, sel)) { const b = bounds(r, h); mrect(b[0], b[1], b[2], b[3], "rgba(255,255,255,.35)"); } }
+}
+
+const JUMP_COLOR = "#ff8a3c", RUNOFF_COLOR = "#5ec8ff", UP_COLOR = "#ffd23c";
+function drawReach(r, info) {
+  if (!info) return;
+  const me = info.me;
+  // Straight up: a band JUMP_ROWS high over where he can stand
+  marks.fillStyle = "rgba(255,210,60,.10)";
+  marks.fillRect(Math.max(0, me.left) * SX, (me.row - JUMP_ROWS) * SY, (Math.min(560, me.right) - Math.max(0, me.left)) * SX, JUMP_ROWS * SY);
+  for (const t of info.up) { const b = bounds(r, t); mrect(b[0], b[1], b[2], b[3], UP_COLOR); }
+  for (const a of info.arcs) {
+    const color = a.jump ? JUMP_COLOR : RUNOFF_COLOR;
+    marks.fillStyle = color;
+    for (const [x, y] of a.pts) marks.fillRect(Math.round(x) * SX - 2, Math.round(y) * SY - 2, 4, 4);
+    if (a.land) { const b = bounds(r, a.land); mrect(b[0], b[1], b[2], b[3], color); }
+  }
 }
 
 // Box around a selection: [x0, y0, x1, y1] in pixels and rows
@@ -309,6 +333,68 @@ function snapRow(r, x, y) {
 }
 // The floor line a box stands on: the nearest floor or wall top under the click
 function snapBase(r, x, y) { return snapRow(r, x, y); }
+
+// ---------------------------------------------------------------------------
+// Reach: where his jumps and falls take him, worked out the way the game does
+// (fall in game.asm). He lands on a floor when his feet come down through its
+// row while his hips are over it; boxes and walls are BOX_MARGIN wider, and
+// their sides stop him going forward.
+// ---------------------------------------------------------------------------
+function surfacesOf(r) {
+  const s = [], m = PHYS.boxMargin;
+  (r.boxes || []).forEach((b, i) => s.push({kind: "boxes", i, row: b[0] - BOX_HEIGHT, base: b[0], left: b[1] * 7 - m, right: (b[2] + 1) * 7 + m}));
+  (r.floors || []).forEach((f, i) => s.push({kind: "floors", i, row: f[0], left: f[1] * 7, right: (f[2] + 1) * 7}));
+  (r.walls || []).forEach((w, i) => s.push({kind: "walls", i, row: w[0], base: w[1], left: w[2] * 7 - m, right: (w[3] + 1) * 7 + m}));
+  return s;
+}
+
+// From hip x, standing on row, going dir (1 or -1) at the run's speed, up at
+// speed (1/16 rows a frame; 0 = running off the edge). Step for step as fall
+// (game.asm), checkSides, limitBoxes and findFloor (room.asm) do it. The path
+// of his hips along his feet's row, and what he lands on (null: nothing)
+function flight(r, x, row, dir, speed) {
+  const surf = surfacesOf(r), pts = [];
+  let X = Math.round(x * 16), Y = (row - 1) * 16, v = -speed, forward = PHYS.forward;
+  for (let n = 0; n < 200; n++) {
+    const prevX = X;
+    if (forward) X = Math.max(PHYS.minX * 16, Math.min(PHYS.maxX * 16, X + dir * forward));
+    const prevY = Y;
+    if (v < PHYS.maxFall) v += PHYS.gravity;
+    Y += v;
+    if (forward)      // the side of a box or wall his feet were below the top of: stop there, then straight down
+      for (const s of surf) {
+        if (!s.base || (prevY >> 4) >= s.base || prevY <= (s.row - 1) * 16) continue;
+        const left = s.left * 16, right = s.right * 16 - 1;
+        let to = null;
+        if (left >= prevX) { if (X > left) to = left; }                   // limitRight
+        else if (X < right) to = prevX >= right ? right : X < prevX ? prevX : null;     // limitLeft
+        if (to !== null) { X = to; forward = 0; }
+      }
+    if (v >= 0) {
+      const land = surf.find(s => prevY <= (s.row - 1) * 16 && (s.row - 1) * 16 <= Y && X >= s.left * 16 && X < s.right * 16);
+      if (land) { pts.push([X / 16, land.row - 1]); return {pts, land}; }
+    }
+    pts.push([X / 16, Y / 16]);
+    if (Y / 16 >= ROWS) break;
+  }
+  return {pts, land: null};
+}
+
+// Everything the reach preview shows for the selected floor, box or wall top
+function reachFrom(r, s) {
+  const surf = surfacesOf(r), me = surf.find(t => t.kind === s.kind && t.i === s.i);
+  if (!me) return null;
+  const out = {me, arcs: [], up: []};
+  if (s.kind !== "boxes")     // (too short to run on)
+    for (const [dir, x] of [[1, me.right], [-1, me.left - 1 / 16]])
+      for (const speed of [PHYS.jumpSpeed, 0])
+        out.arcs.push({dir, jump: speed > 0, ...flight(r, x, me.row, dir, speed)});
+  // Straight up: floors up to JUMP_ROWS higher, over the same stretch
+  out.up = surf.filter(t => t !== me && t.row < me.row && t.row >= me.row - JUMP_ROWS && t.left < me.right && t.right > me.left);
+  return out;
+}
+
+const describe = s => s ? `the ${KINDS[s.kind]} on row ${s.row}` : "nothing";
 
 // ---------------------------------------------------------------------------
 // Editing
@@ -503,7 +589,15 @@ function renderSelProps() {
     el.insertAdjacentHTML("beforeend", `<p class="way" style="color:var(--${ok ? "green" : "red"})">${h} rows: ${way}</p>`);
   }
   if (sel.kind === "ropes") el.insertAdjacentHTML("beforeend", '<p class="note">He can climb until his feet are 25 to 32 rows below the top, and reach it from a floor up to 19 rows below the bottom.</p>');
-  if (sel.kind === "floors") el.insertAdjacentHTML("beforeend", '<p class="note">Either jump gets him onto a floor up to 16 rows higher; a running jump is 46 pixels (6&frac12; columns) long.</p>');
+  if (["floors", "boxes", "walls"].includes(sel.kind)) {
+    const info = reachFrom(r, sel), lines = [];
+    const ends = {"1": "right", "-1": "left"};
+    for (const a of info.arcs)
+      lines.push(`<span style="color:${a.jump ? JUMP_COLOR : RUNOFF_COLOR}">${a.jump ? "Running jump" : "Running off"} the ${ends[a.dir]} end:</span> ${describe(a.land)}`);
+    lines.push(`<span style="color:${UP_COLOR}">Straight up (${JUMP_ROWS} rows):</span> ${info.up.length ? info.up.map(describe).join(", ") : "nothing"}`);
+    el.insertAdjacentHTML("beforeend", `<p class="note">${lines.join("<br>")}</p>` + (reach ? "" : '<p class="note">Reach (<kbd>J</kbd>) draws these.</p>') +
+      '<p class="note">Arcs start with his hips at the very end. A jump pressed a moment after running off (allowed for 4 frames) goes about 8 pixels further and 1&frac12; rows lower.</p>');
+  }
   if (sel.kind !== "start") {
     const del = document.createElement("button"); del.textContent = "Delete"; del.style.marginTop = "8px";
     del.onclick = removeSel; el.append(del);
@@ -539,6 +633,8 @@ function render(quick) {
   }
   const g = document.createElement("button"); g.textContent = "Grid"; g.className = grid ? "on" : ""; g.title = "G";
   g.onclick = () => { grid = !grid; render(); }; $("tools").append(g);
+  const j = document.createElement("button"); j.textContent = "Reach"; j.className = reach ? "on" : ""; j.title = "J";
+  j.onclick = () => { reach = !reach; render(); }; $("tools").append(j);
   $("hint").textContent = HINTS[tool];
   renderRooms(); renderRoomProps(); renderSelProps(); renderChecks();
   $("save").disabled = !dirty; $("undo").disabled = !undoStack.length; $("redo").disabled = !redoStack.length;
@@ -642,6 +738,7 @@ document.addEventListener("keydown", e => {
   const t = TOOLS.find(([, , key]) => key.toLowerCase() === k);
   if (t) { setTool(t[0]); return; }
   if (k === "g") { grid = !grid; render(); return; }
+  if (k === "j") { reach = !reach; render(); return; }
   if (k === "escape") { sel = null; render(); return; }
   if ((k === "delete" || k === "backspace") && sel) { e.preventDefault(); removeSel(); return; }
   const arrows = {arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1]};

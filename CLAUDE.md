@@ -22,10 +22,10 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `tools/testRunner.py` assembles the game and tests it in a simulated IIe (`tools/sim6502.py`): drawing against a
-  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), and the course (a scripted run through it). No disk image or emulator needed.
+  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), and reach (the jumps against the editor's model). No disk image or emulator needed.
   The whole run takes about 6 minutes (room about 3.5, draw, viewer and play under a minute each). The simulator runs about 5 times
   faster than a real IIe, and skips the wait for the vertical blank when no sound is playing (`vblWaitIIe`), which doubles that. Run it after changing code
-  or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room` or `course`; `--png DIR` saves pictures).
+  or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room`, `course` or `reach`; `--png DIR` saves pictures).
 - `src/game.asm` is the main program: main loop, animation, position and drawing set up, and the move viewer
   (Tab switches to it and back: arrows = previous/next move, Space = in place / moving, F = face the other way,
   down on the rope traverse = let go). The move's name is at the top (`TITLES` in `exportPoses.py`); changing move redraws
@@ -376,7 +376,13 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   delete, name, course, time, note, facing, and which room the game plays. It runs `exportLevels.py`'s checks live (kept
   the same by hand: the exporter has the last word) and says how he gets over each box or wall (vault, mantle, ledge,
   wall run, or no way). Undo/redo; saving keeps `levels.json`'s layout, so diffs stay small. Edge and Chrome save
-  straight to the file; other browsers download it. Still to come: a preview of the time bar and reach (jump arcs).
+  straight to the file; other browsers download it.
+  **Reach** (`J`): for the selected floor, box or wall top, the running jump and running off from each end (arcs, and what
+  they land on, outlined) and what a jump straight up reaches (a band 16 rows high). `flight()` does what `fall` does, step
+  for step, from the game's constants (`PHYS`); `testRunner.py reach` measures the jumps frame by frame and checks them
+  against it. Measured: both jumps top out 16 1/2 rows up, so they land on a floor up to **16 rows** higher (17 fails);
+  the running jump goes 2 pixels a game frame, 46 back down to its own row. Arcs start with his hips at the end; a late
+  jump (4 frames after running off) goes about 8 pixels further and 1 1/2 rows lower. Still to come: the time bar.
 - **Level format (built):** `tools/levels.json` has each room: start (x, floor row, facing), plate, exit, time (seconds),
   boxes, floors, walls and ropes. `exportLevels.py` checks the rules (columns and rows in range, boxes 2 columns, walls
   taller than boxes, no floor across a wall's side, the bottom floor right across, start on a floor, at most 32 floors and

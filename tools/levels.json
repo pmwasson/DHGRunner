@@ -1,6 +1,6 @@
 {
  "note": "Rooms for exportLevels.py. Rows are screen rows (0-191), columns are 7 pixels (0-79). floor: [row, first column, last column]. box: [row it stands on, first, last] (6 rows high, 2 columns wide). wall: [top row, row it stands on, first, last]. rope: [column, top row, bottom row]. plate and exit: [row of the line, first column]. start: [x pixel, row of the floor line, facing 1 right or -1 left]. time: seconds.",
- "play": "TEST ROOM",
+ "play": "LEVEL 1",
  "rooms": [
   {
    "name": "VIEWER",
@@ -23,6 +23,17 @@
    ],
    "walls": [[150, 184, 70, 79]],
    "ropes": [[27, 22, 110], [32, 113, 168]]
+  },
+  {
+   "name": "LEVEL 1",
+   "course": "standard",
+   "start": [35, 184, 1],
+   "plate": [184, 12],
+   "exit": [95, 63],
+   "time": 30,
+   "boxes": [[184, 28, 29]],
+   "floors": [[184, 0, 79], [172, 40, 49], [159, 50, 59], [147, 10, 70], [95, 23, 69]],
+   "ropes": [[19, 58, 126]]
   }
  ]
 }

@@ -46,7 +46,7 @@ This exports the animation data, assembles the game, builds `disk/dhgrunner.dsk`
 
 ```
 python3 tools/testRunner.py            # everything
-python3 tools/testRunner.py course     # or just draw, font, viewer, play, room or course
+python3 tools/testRunner.py course     # or just draw, font, viewer, play, room, course or reach
 python3 tools/testRunner.py --png DIR  # also save pictures of the screen
 ```
 

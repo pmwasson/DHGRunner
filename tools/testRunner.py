@@ -18,6 +18,7 @@ Usage, from anywhere:
 """
 import argparse
 import random
+import re
 import struct
 import subprocess
 import sys
@@ -1622,13 +1623,82 @@ def test_course(program, labels, png):
         save_png(png / "course.png", game.m.pixels(1 + game.m.page2), 560, 192, 2, 4)
 
 
+def room_game(program, labels, room):
+    """A game playing room (a levels.json room no bigger than the test room)."""
+    prog, data = bytearray(program), el.encode(room)
+    assert len(data) <= len(el.encode(ROOMS[TEST_ROOM]))
+    a = labels[el.label(TEST_ROOM)] - 0x6000
+    prog[a:a + len(data)] = data
+    return Game(prog, labels)
+
+
+def test_reach(program, labels):
+    """The jumps and falls, frame by frame, against the editor's model of them
+    (PHYS and flight() in editor.html), which draws the reach preview."""
+    text = (ROOT / "tools/editor.html").read_text(encoding="utf-8")
+    phys = {k: int(v) for k, v in re.findall(r"(\w+): (\d+)", re.search(r"const PHYS = \{(.*?)\}", text).group(1))}
+
+    def model(speed, forward, frames):
+        """Each frame's (dx, dy) in pixels and rows, as flight() has them."""
+        v, out = -speed, []
+        for _ in range(frames):
+            if v < phys["maxFall"]:
+                v += phys["gravity"]
+            out.append((phys["forward"] / 16 if forward else 0, v / 16))
+        return out
+
+    def flown(start):
+        """Each game frame's move in the air, until he lands."""
+        game = room_game(program, labels, {"name": "REACH", "start": [60, 100, 1],
+                                           "floors": [[100, 0, 30], [184, 0, 79]]})
+        moves, last = [], None
+        for i in range(300):
+            start(game, i)
+            game.skip(1)
+            if game.get("dropState") & 0x80:
+                if last:
+                    moves.append((game.x - last[0], game.y - last[1]))
+                last = (game.x, game.y)
+            elif last:
+                return moves                # (landing is the frame after)
+        raise AssertionError("never landed")
+
+    def standing(game, i):
+        game.m.button0 = int(i == 2)
+
+    def running(game, i):
+        game.hold(1, run=True)
+        game.m.button0 = int(game.x >= 200 and not game.get("dropState"))
+
+    def runoff(game, i):
+        game.hold(1, run=True)
+
+    for name, start, speed, forward in (("standing jump", standing, phys["jumpSpeed"], False),
+                                        ("running jump", running, phys["jumpSpeed"], True),
+                                        ("running off", runoff, 0, True)):
+        got = flown(start)
+        # The frame he leaves the floor isn't in got; the model may start a frame earlier
+        want = model(speed, forward, len(got) + 1)
+        assert got in (want[:-1], want[1:]), f"{name}: {got[:5]}... in the game, {want[:5]}... in the editor"
+
+    # The highest floor a jump lands on (JUMP_ROWS in the editor works it out from PHYS)
+    for rows, lands in ((16, True), (17, False)):
+        game = room_game(program, labels, {"name": "REACH", "start": [60, 150, 1],
+                                           "floors": [[150 - rows, 4, 12], [150, 0, 30], [184, 0, 79]]})
+        for i in range(40):
+            game.m.button0 = int(i == 2)
+            game.skip(1)
+        assert (game.y == 149 - rows) == lands, f"standing jump to a floor {rows} rows up: on row {game.y + 1}"
+    print("reach: the jumps and falls match the editor's, and he jumps onto floors 16 rows up")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Test the game in a simulated Apple IIe")
-    parser.add_argument("tests", nargs="*", metavar="draw font viewer play room course")
+    parser.add_argument("tests", nargs="*", metavar="draw font viewer play room course reach")
     parser.add_argument("--png", type=Path, help="folder to save pictures in")
     args = parser.parse_args()
-    if set(args.tests) - {"draw", "font", "viewer", "play", "room", "course"}:
-        parser.error("the tests are draw, font, viewer, play, room and course")
+    if set(args.tests) - {"draw", "font", "viewer", "play", "room", "course", "reach"}:
+        parser.error("the tests are draw, font, viewer, play, room, course and reach")
     if args.png:
         args.png.mkdir(parents=True, exist_ok=True)
     program, labels = assemble()
@@ -1645,6 +1715,8 @@ def main():
         test_room(program, labels, args.png)
     if not args.tests or "course" in args.tests:
         test_course(program, labels, args.png)
+    if not args.tests or "reach" in args.tests:
+        test_reach(program, labels)
     print("all passed")
 
 
