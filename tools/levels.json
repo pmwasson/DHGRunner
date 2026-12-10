@@ -1,0 +1,28 @@
+{
+ "note": "Rooms for exportLevels.py. Rows are screen rows (0-191), columns are 7 pixels (0-79). floor: [row, first column, last column]. box: [row it stands on, first, last] (6 rows high, 2 columns wide). wall: [top row, row it stands on, first, last]. rope: [column, top row, bottom row]. plate and exit: [row of the line, first column]. start: [x pixel, row of the floor line, facing 1 right or -1 left]. time: seconds.",
+ "play": "TEST ROOM",
+ "rooms": [
+  {
+   "name": "VIEWER",
+   "note": "The move viewer's lines: the feet rest on the first (FLOOR_ROW + 1 in game.asm), and the rope drop lands on the second (LOWER_ROW)",
+   "start": [280, 121, 1],
+   "floors": [[121, 0, 79], [180, 0, 79]]
+  },
+  {
+   "name": "TEST ROOM",
+   "course": "test",
+   "note": "The test room (the user's layout, and the first room built): start bottom left, plate on the bottom floor, up the rope in the pit, over the box, up the steps, along the top floor, over its box, catch the tall rope in the gap, climb, leap to the exit on the high floor at the left",
+   "start": [40, 184, 1],
+   "plate": [184, 18],
+   "exit": [62, 8],
+   "time": 30,
+   "boxes": [[150, 44, 45], [150, 18, 19], [184, 40, 41], [112, 40, 41]],
+   "floors": [
+    [184, 0, 79], [150, 0, 29], [150, 34, 79], [138, 56, 65], [125, 50, 59],
+    [112, 30, 53], [112, 8, 24], [62, 6, 22], [62, 31, 50]
+   ],
+   "walls": [[150, 184, 70, 79]],
+   "ropes": [[27, 22, 110], [32, 113, 168]]
+  }
+ ]
+}

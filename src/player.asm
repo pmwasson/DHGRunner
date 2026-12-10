@@ -13,7 +13,6 @@
 ; moveEnded picks what follows when one runs out.
 ;-----------------------------------------------------------------------------
 
-ROOM_X          = 40            ; where he starts, on the bottom floor
 MIN_X           = 32            ; as close to the sides as he can get (there is
 MAX_X           = 527           ; no clipping)
 
@@ -88,18 +87,36 @@ DIR_BACK        = 2
     sta     lateJump
     sta     grabDelay
     sta     ledgeJump
-    sta     facing              ; FACE_RIGHT
+    lda     playRoom
+    jsr     loadRoom
+    lda     roomFacing
+    sta     facing
     jsr     resetCourse
     ldx     #MOVE_STAND
     jsr     startMove
-    lda     #<(ROOM_X*16)
+    ; fall through
+.endproc
+
+; Put him at the room's start, standing on the floor there
+.proc   toStart
+    lda     roomStartX
     sta     runnerX
-    lda     #>(ROOM_X*16)
+    lda     roomStartX+1
     sta     runnerX+1
-    ldx     #ROOM_FLOORS
-    stx     firstFloor
-    ldx     #ROOM_START
-    jmp     standOnFloor        ; tail call
+    lda     roomStartRow
+    sec
+    sbc     #1
+    jsr     rowTo124            ; (row - 1) * 16
+    sta     runnerY+1
+    lda     tempZP
+    sta     runnerY
+    sec
+    sbc     #1                  ; just above it, so findFloor finds it
+    sta     prevY
+    lda     runnerY+1
+    sbc     #0
+    sta     prevY+1
+    jmp     findFloor           ; tail call
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -441,9 +458,9 @@ running:
 look:
     jsr     findBox             ; (keeps X)
     ldy     boxFound            ; a box, not a wall?
-    lda     floors+FLOOR_BASE,y
+    lda     floorBase,y
     sec
-    sbc     floors+FLOOR_ROWNUM,y
+    sbc     floorRow,y
     cmp     #BOX_HEIGHT
     bne     no
     lda     #<VAULT_RANGE
@@ -674,20 +691,20 @@ stop:
     ldy     floorIndex
     bit     facing
     bmi     left
-    lda     floors+FLOOR_WALKRIGHT,y
+    lda     floorWalkRightLo,y
     sec
     sbc     runnerX
     tax
-    lda     floors+FLOOR_WALKRIGHT+1,y
+    lda     floorWalkRightHi,y
     sbc     runnerX+1
     jmp     compare
 left:
     lda     runnerX
     sec
-    sbc     floors+FLOOR_WALKLEFT,y
+    sbc     floorWalkLeftLo,y
     tax
     lda     runnerX+1
-    sbc     floors+FLOOR_WALKLEFT+1,y
+    sbc     floorWalkLeftHi,y
 compare:
     bmi     no
     cpx     #<ROLL_ROOM
@@ -830,6 +847,7 @@ idle:
 ;-----------------------------------------------------------------------------
 
 joystickFound:  .byte   0               ; bit 7
+playRoom:       .byte   ROOM_PLAY       ; the room to play (ROOM_*: "play" in levels.json)
 paddleTaps:     .byte   0               ; 0 = left, 1 = middle, 2 = right
 paddleTapsY:    .byte   0               ; 0 = up, 1 = middle, 2 = down
 keyDir:         .byte   0               ; INPUT_LEFT / RIGHT / UP / DOWN

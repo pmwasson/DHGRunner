@@ -70,9 +70,9 @@ PLANT_FRAMES    = 4             ; game frames of Plant
     and     #INPUT_UP
     ora     ledgeJump
     beq     no
-    ldx     firstFloor
+    ldx     #0
 wallLoop:
-    lda     floors+FLOOR_ROWNUM,x
+    lda     floorRow,x
     beq     no
     jsr     wallHeight
     cmp     #MANTLE_MIN
@@ -123,10 +123,7 @@ ledge:
     eor     temp2ZP
     bmi     grab                ; on the other side of it before
 next:
-    txa
-    clc
-    adc     #FLOOR_SIZE
-    tax
+    inx
     bne     wallLoop            ; always
 no:
     clc
@@ -175,10 +172,10 @@ far:
 
 ; A = height of block X in rows, 0 if it's a floor. Keeps X
 .proc   wallHeight
-    lda     floors+FLOOR_BASE,x
+    lda     floorBase,x
     beq     done
     sec
-    sbc     floors+FLOOR_ROWNUM,x
+    sbc     floorRow,x
 done:
     rts
 .endproc
@@ -212,19 +209,19 @@ done:
     rol     hangY+1
     .endrepeat
     clc
-    adc     floors+FLOOR_TOP,x
+    adc     floorTopLo,x
     sta     hangY
     lda     hangY+1
-    adc     floors+FLOOR_TOP+1,x
+    adc     floorTopHi,x
     sta     hangY+1
     bit     facing
     bmi     left
     ; Hand on the left side's top pixel (FLOOR_LEFT is BOX_MARGIN out from it)
-    lda     floors+FLOOR_LEFT,x
+    lda     floorLeftLo,x
     clc
     adc     #BOX_MARGIN*16
     tay
-    lda     floors+FLOOR_LEFT+1,x
+    lda     floorLeftHi,x
     adc     #0
     sta     hangX+1
     tya
@@ -237,11 +234,11 @@ done:
     rts
 left:
     ; Or the right side's (FLOOR_RIGHT + 1 is BOX_MARGIN + 1 out)
-    lda     floors+FLOOR_RIGHT,x
+    lda     floorRightLo,x
     clc
     adc     handX
     tay
-    lda     floors+FLOOR_RIGHT+1,x
+    lda     floorRightHi,x
     adc     #0
     sta     hangX+1
     tya
@@ -455,12 +452,12 @@ letGo:
 ;-----------------------------------------------------------------------------
 .proc   climbed
     ldx     ledgeIndex
-    lda     floors+FLOOR_TOP,x
+    lda     floorTopLo,x
     sta     runnerY
     sec
     sbc     #1
     sta     prevY
-    lda     floors+FLOOR_TOP+1,x
+    lda     floorTopHi,x
     sta     runnerY+1
     sbc     #0
     sta     prevY+1

@@ -253,8 +253,8 @@ switchMode:
     stx     newScene
     asl                         ; carry = playing
     jcs     startPlaying
-    lda     #VIEWER_FLOORS
-    sta     firstFloor
+    lda     #ROOM_VIEWER
+    jsr     loadRoom
     jsr     resetCourse
     ldx     #MOVE_RUN
     jmp     startMove
@@ -1222,4 +1222,5 @@ rowHi:
 .include "course.asm"
 .include "font.asm"
 .include "fontData.asm"
+.include "levelData.asm"
 .include "draw.asm"

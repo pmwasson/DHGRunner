@@ -25,6 +25,7 @@ import zlib
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+import exportLevels as el
 import exportPoses as ep
 from sim6502 import FRAME, VISIBLE, BadOpcode, Machine
 
@@ -32,12 +33,19 @@ ROOT = Path(__file__).resolve().parent.parent
 BUILD = ROOT / "build"
 MOVES = ep.DATA["animations"]
 NAMES = list(MOVES)
-FLOOR_SIZE = 14
 BOX_HEIGHT = 6
-VIEWER_FLOORS = 2
-PLATE_ROW, PLATE_X, EXIT_ROW, EXIT_X, EXIT_HEIGHT = 184, 126, 62, 56, 28    # course.asm
-COURSE_FRAMES = 30 * 30
-START = (40, 183)
+ROOMS = el.load()
+TEST_ROOM = [room["name"] for room in ROOMS].index("TEST ROOM")     # its index in levels.json
+PLATE_ROW, PLATE_X = ROOMS[TEST_ROOM]["plate"][0], ROOMS[TEST_ROOM]["plate"][1] * 7
+EXIT_ROW, EXIT_X = ROOMS[TEST_ROOM]["exit"][0], ROOMS[TEST_ROOM]["exit"][1] * 7
+EXIT_HEIGHT = 28                                        # course.asm
+COURSE_FRAMES = ROOMS[TEST_ROOM]["time"] * 30
+START = (ROOMS[TEST_ROOM]["start"][0], ROOMS[TEST_ROOM]["start"][1] - 1)
+# The room in use, unpacked by loadRoom (room.asm)
+MAX_FLOORS, ROOM_RAM = 32, 0x0800
+FLOOR_ROW, FLOOR_FIRST, FLOOR_LAST, FLOOR_BASE = (ROOM_RAM + (MAX_FLOORS + 1 + MAX_FLOORS * (k - 1) if k else 0)
+                                                  for k in range(4))
+ROPES = ROOM_RAM + MAX_FLOORS + 1 + MAX_FLOORS * 13
 # Where things change: checked by test_course, ignored by the others
 CHANGING = ({(x, y) for x in range(560) for y in range(3)} |
             {(x, y) for x in range(PLATE_X, PLATE_X + 14) for y in (PLATE_ROW - 2, PLATE_ROW - 1)} |
@@ -57,6 +65,9 @@ def assemble():
     font = subprocess.run([sys.executable, "-B", ROOT / "tools/font.py", "--asm"],
                           check=True, capture_output=True).stdout
     (BUILD / "fontData.asm").write_bytes(font)
+    levels = subprocess.run([sys.executable, "-B", ROOT / "tools/exportLevels.py"],
+                            check=True, capture_output=True).stdout
+    (BUILD / "levelData.asm").write_bytes(levels)
     subprocess.run(["cl65", "-g", "--asm-include-dir", "../src", "--asm-include-dir", ".",
                     "-t", "apple2", "-u", "__EXEHDR__", "../src/game.asm", "apple2.lib",
                     "-o", "test.apple2", "-C", "../src/start6000.cfg", "-Ln", "test.lbl"],
@@ -208,7 +219,7 @@ def test_font(program, labels, png):
                 m.main[labels["textCol"]] = col
                 m.main[labels["textRow"]] = row
                 m.main[labels["textStyle"]] = style | (0x80 if double else 0)
-                string = 0x0900                 # (free memory)
+                string = 0x1F00                 # (free memory)
                 m.main[string:string + len(text) + 1] = text.encode() + b"\0"
                 m.a, m.x = string & 0xFF, string >> 8
                 cycles += m.call(labels["drawText"])
@@ -245,41 +256,45 @@ class Game:
         self.lines = {}
         self.joystick = joystick
         self.m = Machine(program, 128 if joystick else 255)
+        # Always the test room, whichever room levels.json says the game plays
+        self.m.main[labels["playRoom"]] = TEST_ROOM
         self.pc = 0x6000
         self.sounds = []        # (move, step, SND_*) for each sound started
         self.skip_wait = True   # False to run every cycle of waitVBL
         self.slow = set()       # flips that may come late (see press)
         self.title = None       # the viewer's move name, as last shown
-        if flat:
-            table = labels["floors"]
-            room = table + VIEWER_FLOORS * FLOOR_SIZE + 1
-            while self.m.main[room]:
-                self.m.main[room:room + FLOOR_SIZE] = self.m.main[table:table + FLOOR_SIZE]
-                room += FLOOR_SIZE
-            self.m.main[labels["ropes"]] = 0
+        if flat:                # play the viewer's room
+            viewer = labels["room0"]
+            self.m.main[labels["roomLo"] + TEST_ROOM] = viewer & 0xFF
+            self.m.main[labels["roomHi"] + TEST_ROOM] = viewer >> 8
         self.skip(4)
         if flat:
             self.m.set_word(labels["runnerX"], 280 * 16)
             self.skip(2)
 
     def records(self):
-        """Address of each floor and box in use."""
-        a, out = self.labels["floors"] + self.get("firstFloor"), []
-        while self.m.main[a]:
-            out.append(a)
-            a += FLOOR_SIZE
+        """(row, first column, last column, base) of each floor, box and wall
+        in use, in order (the index is floorIndex)."""
+        out, m = [], self.m.main
+        while m[FLOOR_ROW + len(out)]:
+            i = len(out)
+            out.append((m[FLOOR_ROW + i], m[FLOOR_FIRST + i], m[FLOOR_LAST + i], m[FLOOR_BASE + i]))
         return out
+
+    def floor_on(self, row, x, floors_only=False):
+        """floorIndex of the floor (or box or wall top) on this row under x."""
+        return next(i for i, (r, first, last, base) in enumerate(self.records())
+                    if r == row and first * 7 <= x <= last * 7 + 6 and not (floors_only and base))
 
     def floors(self):
         """(row, left x, right x) of each floor, without the boxes."""
         return [(row, left * 7, right * 7 + 6)
-                for row, left, right in (self.m.main[a:a + 3] for a in self.records()
-                                         if not self.m.main[a + 13])]
+                for row, left, right, base in self.records() if not base]
 
     def blocks(self):
         """(top row, left x, right x, row it stands on) of each box and wall."""
-        return [(self.m.main[a], self.m.main[a + 1] * 7, self.m.main[a + 2] * 7 + 6,
-                 self.m.main[a + 13]) for a in self.records() if self.m.main[a + 13]]
+        return [(row, left * 7, right * 7 + 6, base)
+                for row, left, right, base in self.records() if base]
 
     def boxes(self):
         return [b for b in self.blocks() if b[3] - b[0] == BOX_HEIGHT]
@@ -289,7 +304,7 @@ class Game:
 
     def ropes(self):
         """(x, top row, bottom row) of each rope."""
-        a, out = self.labels["ropes"], []
+        a, out = ROPES, []
         while self.m.main[a]:
             bottom, top, column = self.m.main[a:a + 3]
             out.append((column * 7 + 3, top, bottom))
@@ -297,7 +312,7 @@ class Game:
         return out
 
     def floor_pixels(self):
-        first = self.get("firstFloor")
+        first = self.get("roomIndex")
         if first not in self.lines:
             lines = {(x, row) for row, left, right in self.floors()
                      for x in range(left, right + 1)}
@@ -839,7 +854,7 @@ def test_rope(program, labels, game, put, standing_on, png):
         assert game.get("facing") != before
 
     # The end of a rope that's out of reach of the floor
-    a = labels["ropes"]
+    a = ROPES
     game.m.main[a], old = 110, game.m.main[a]
     game.m.set_word(a + 7, (110 + 18) * 16)
     game.hold(0, up=-1)
@@ -910,9 +925,7 @@ def test_rope(program, labels, game, put, standing_on, png):
     keys = Game(program, labels, joystick=False)
     keys.m.set_word(labels["runnerX"], (x1 - 7) * 16)
     keys.m.set_word(labels["runnerY"], 149 * 16)        # on the main floor
-    for a in keys.records():
-        if keys.m.main[a] == 150 and keys.m.main[a + 1] == 0:
-            keys.m.main[labels["floorIndex"]] = a - labels["floors"]
+    keys.m.main[labels["floorIndex"]] = keys.floor_on(150, 0)
     keys.hold(0, up=1)
     keys.skip(80)
     assert keys.move == "ropeup" and keys.y < 100
@@ -938,11 +951,10 @@ def test_rope(program, labels, game, put, standing_on, png):
 def stand_at(game, x, row, left=False):
     """Stand him on the floor (not a box or wall) on this row."""
     labels = game.labels
-    index = next(a for a in game.records() if game.m.main[a] == row and not game.m.main[a + 13]
-                 and game.m.main[a + 1] * 7 <= x <= game.m.main[a + 2] * 7 + 6)
+    index = game.floor_on(row, x, floors_only=True)
     game.hold(0)
     game.m.button0 = 0
-    game.m.main[labels["floorIndex"]] = index - labels["floors"]
+    game.m.main[labels["floorIndex"]] = index
     game.m.set_word(labels["runnerX"], x * 16)
     game.m.set_word(labels["runnerY"], (row - 1) * 16)
     game.m.main[labels["facing"]] = 0xFF if left else 0
@@ -956,28 +968,32 @@ def stand_at(game, x, row, left=False):
     game.skip(3)
 
 
+def with_room(program, labels, room, index=TEST_ROOM):
+    """The program with room index replaced by room (a levels.json room). It
+    must encode to the same length."""
+    old, new = el.encode(ROOMS[index]), el.encode(room)
+    assert len(old) == len(new), "with_room: the room must keep its size"
+    prog = bytearray(program)
+    a = labels[el.label(index)] - 0x6000
+    prog[a:a + len(new)] = new
+    return prog
+
+
 def wall_game(program, labels, cols=None, top=None):
     """The room with its wall moved to columns cols (first, last) and its top
     on row top."""
-    prog = bytearray(program)
-    a = Game(program, labels).records()[-1] - 0x6000          # the wall is last
-    assert prog[a + 13] - prog[a] > BOX_HEIGHT
+    import copy
+    room = copy.deepcopy(ROOMS[TEST_ROOM])
+    (wall,) = room["walls"]
+    assert wall[1] - wall[0] > BOX_HEIGHT
     if top:
-        prog[a] = top
-        prog[a + 3:a + 5] = ((top - 1) * 16).to_bytes(2, "little")
+        wall[0] = top
         # and the main floor starts after it (a floor can't cross a wall's side)
-        f = next(r for r in Game(program, labels).records()
-                 if prog[r - 0x6000:r - 0x5FFD] == bytes((150, 0, 29))) - 0x6000
-        prog[f + 1] = 12
-        prog[f + 5:f + 7] = (12 * 7 * 16).to_bytes(2, "little")
-        prog[f + 9:f + 11] = ((12 * 7 + 8) * 16).to_bytes(2, "little")
+        floor = room["floors"][room["floors"].index([150, 0, 29])]
+        floor[1] = 12
     if cols:
-        first, last = cols
-        prog[a + 1:a + 3] = first, last
-        for k, v in enumerate(((first * 7 - 4) * 16, ((last + 1) * 7 + 4) * 16 - 1,
-                               (first * 7 + 8) * 16, ((last + 1) * 7 - 8) * 16)):
-            prog[a + 5 + 2 * k:a + 7 + 2 * k] = v.to_bytes(2, "little")
-    return Game(prog, labels)
+        wall[2:4] = cols
+    return Game(with_room(program, labels, room), labels)
 
 
 def test_ledge(program, labels, png):
@@ -1282,20 +1298,19 @@ def test_drops(program, labels, png):
 
 def test_room(program, labels, png):
     # The tall rope within reach of the main floor, whatever the room has now
-    room_program, program = program, bytearray(program)
-    rope = labels["ropes"] - 0x6000
-    program[rope] = 132
-    program[rope + 7:rope + 9] = ((132 + 18) * 16).to_bytes(2, "little")
+    import copy
+    room = copy.deepcopy(ROOMS[TEST_ROOM])
+    room["ropes"][0][2] = 132
+    room_program, program = program, with_room(program, labels, room)
     game = Game(program, labels)
     floors = game.floors()
     assert floors[0] == (184, 0, 559)
 
     def put(x, row, left=False):
         """Stand him on the floor on this row."""
-        index = next(a for a in game.records() if game.m.main[a] == row and
-                     game.m.main[a + 1] * 7 <= x <= game.m.main[a + 2] * 7 + 6)
+        index = game.floor_on(row, x)
         game.hold(0)
-        game.m.main[labels["floorIndex"]] = index - labels["floors"]
+        game.m.main[labels["floorIndex"]] = index
         game.m.set_word(labels["runnerX"], x * 16)
         game.m.set_word(labels["runnerY"], (row - 1) * 16)
         game.m.main[labels["facing"]] = 0xFF if left else 0
@@ -1469,10 +1484,7 @@ def check_picture(game, where, bar=None):
 
 def test_course(program, labels, png):
     def place(x, row):
-        for a in game.records():
-            if (game.m.main[a] == row and
-                    game.m.main[a + 1] * 7 <= x <= game.m.main[a + 2] * 7 + 6):
-                game.m.main[labels["floorIndex"]] = a - labels["floors"]
+        game.m.main[labels["floorIndex"]] = game.floor_on(row, x)
         game.hold(0)
         game.m.set_word(labels["runnerX"], x * 16)
         game.m.set_word(labels["runnerY"], (row - 1) * 16)

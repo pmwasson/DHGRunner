@@ -20,13 +20,9 @@ GRAB_DELAY      = 2             ; game frames before he can grab again after let
 ROPE_SLIDE      = 40            ; 1/16 rows a game frame
 LEAP_SPEED      = 40            ; like RJUMP_SPEED
 
-; Rope column, top, bottom: in the middle of a column of 7 pixels (0..79), first
-; and last row
-.macro  Rope column, top, bottom
-    .byte   bottom, top, column
-    .word   (column*7+3)*16                     ; 12.4 from here
-    .word   (top+25)*16, (bottom+18)*16         ; his higher hand is 25 rows up,
-.endmacro                                       ; the lower one 18
+; A rope (the room's: loadRoom makes these from its column, top and bottom
+; row, in the middle of the column). He can climb until his feet are 25 to 32
+; rows below the top, and reach one from a floor up to 19 rows below the bottom
 ROPE_BOTTOM     = 0             ; 0 = end of the list
 ROPE_TOP        = 1
 ROPE_COL        = 2
@@ -312,12 +308,3 @@ ropeIndex:      .byte   0               ; rope he's on
 grabDelay:      .byte   0               ; game frames left before he can grab
 grabReach:      .byte   0               ; tryGrab
 
-;-----------------------------------------------------------------------------
-; Ropes. He can climb until his feet are 25 to 32 rows below the top, and reach
-; one from a floor up to 19 rows below the bottom
-;-----------------------------------------------------------------------------
-
-ropes:
-    Rope    27,  22, 110        ; main floor, through the gap, to the high floors
-    Rope    32, 113, 168        ; out of the pit
-    .byte   0

@@ -62,6 +62,9 @@ textPtr         :=  $c2     ; string being drawn (word)
 glyphPtr        :=  $c4     ; its glyph (word)
 plotBank        :=  $c6     ; bit 7 set: plotPixel draws in aux
 
+; Rooms (room.asm)
+roomPtr         :=  $c7     ; room being unpacked (word)
+
 ; Soft switches
 ;---------------------------------------------------------
 RAMRDOFF        := $C002    ; read main memory  $200 - $BFFF

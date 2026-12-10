@@ -59,7 +59,7 @@ counts for every pose, scripted and random play in the room, and a full run thro
 |---|---|
 | `src/game.asm` | Main loop, animation, drawing setup, move viewer |
 | `src/player.asm` | Joystick and keyboard, choosing the next move, jumps and vaults |
-| `src/room.asm` | Floors, boxes and walls: drawing, landing, edges, collisions |
+| `src/room.asm` | Rooms: unpacking, drawing, landing, edges, collisions |
 | `src/rope.asm` | Hanging ropes |
 | `src/ledge.asm` | Grabbing and climbing walls |
 | `src/course.asm` | Start plate, timer bar, exit |
@@ -69,6 +69,9 @@ counts for every pose, scripted and random play in the room, and a full run thro
 | `tools/poses.json` | The animation: bone lengths and joint angles for 22 moves |
 | `tools/preview.html` | Interactive animation preview (open in a browser) |
 | `tools/exportPoses.py` | Turns the poses into assembly data |
+| `tools/levels.json` | The rooms: floors, boxes, walls, ropes, plate, exit, start and time |
+| `tools/exportLevels.py` | Checks the rooms and turns them into assembly data |
+| `tools/editor.html` | The level editor: open it in Edge or Chrome, then open `levels.json` |
 | `tools/font.py` | The font's glyphs: exports them, and draws pictures of them |
 | `tools/testRunner.py` | Tests in a simulated IIe |
 | `disk/` | ProDOS template and the built disk image |

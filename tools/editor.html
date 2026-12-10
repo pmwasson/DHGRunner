@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DHGRunner level editor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* A development tool: lay out the game's rooms and save them to tools/levels.json.
+   The room is drawn the way the game draws it (DHR monochrome, 560 x 192, at the true pixel shape),
+   with the editor's marks in color on top. Same look as preview.html. */
+:root{color-scheme:dark;--bg:#0c0d0e;--panel:#17191b;--line:#2a2d30;--ink:#eceff1;--dim:#9aa2a8;--green:#14f53c;--orange:#ff8a3c;--red:#ff5d5d}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;margin:0}
+.wrap{padding:16px max(2vw,12px);max-width:1500px;margin:0 auto}
+h1{font:700 26px/1.1 "Space Grotesk",sans-serif;margin:0}
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-bottom:12px}
+header .file{color:var(--dim);font-size:14px}
+.main{display:grid;grid-template-columns:220px minmax(0,1fr) 300px;gap:14px;align-items:start}
+@media(max-width:1100px){.main{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+h2{font:700 15px "Space Grotesk",sans-serif;margin:0 0 8px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em}
+button,select,input{font:600 14px Inter,sans-serif;border-radius:7px;border:1px solid var(--line);background:#22262a;color:var(--ink)}
+button{min-height:34px;padding:0 11px;cursor:pointer}
+button:hover{background:#2c3136}
+button.on{background:var(--green);color:#000;border-color:var(--green)}
+button:disabled{opacity:.4;cursor:default}
+input,select{min-height:32px;padding:0 8px;font-weight:400;width:100%}
+input[type=number]{width:72px}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.tools button{flex:1 1 auto}
+.rooms{list-style:none;margin:0;padding:0}
+.rooms li{padding:5px 8px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between;gap:6px}
+.rooms li:hover{background:#22262a}
+.rooms li.cur{background:#263a2a;color:var(--green)}
+.rooms .course{color:var(--dim);font-size:12px;text-transform:uppercase;margin:8px 0 2px;letter-spacing:.05em}
+.rooms .play{font-size:12px;color:var(--orange)}
+.screen{background:#000;border:8px solid #2b2824;border-radius:14px;aspect-ratio:4/3;position:relative;cursor:crosshair}
+.screen canvas{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated}
+.status{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--dim);font-size:14px;margin-top:8px;font-variant-numeric:tabular-nums}
+.props label{display:grid;grid-template-columns:90px minmax(0,1fr);gap:8px;align-items:center;margin-bottom:6px;color:var(--dim)}
+.props .nums{display:flex;gap:6px;flex-wrap:wrap}
+.props .nums label{display:flex;flex-direction:column;gap:2px;margin:0;font-size:12px;grid-template-columns:none}
+.note{color:var(--dim);font-size:13px;margin:6px 0 0}
+.problems{margin:0;padding-left:18px;color:var(--red);font-size:14px}
+.ok{color:var(--green);font-size:14px}
+.way{font-size:14px;margin-top:6px}
+kbd{font:12px Inter;border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--dim)}
+textarea{width:100%;min-height:60px;font:13px Inter,sans-serif;background:#22262a;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Level editor</h1>
+    <button id="open">Open levels.json</button>
+    <button id="save" disabled>Save</button>
+    <button id="undo" disabled>Undo</button>
+    <button id="redo" disabled>Redo</button>
+    <span class="file" id="file">No file open: open tools/levels.json to start</span>
+  </header>
+
+  <div class="main">
+    <div>
+      <div class="panel">
+        <h2>Rooms</h2>
+        <ul class="rooms" id="rooms"></ul>
+        <div class="row" style="margin-top:8px">
+          <button id="newRoom">New</button>
+          <button id="dupRoom">Copy</button>
+          <button id="upRoom" title="Earlier in its course">&uarr;</button>
+          <button id="downRoom" title="Later in its course">&darr;</button>
+          <button id="delRoom">Delete</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h2>Keys</h2>
+        <p class="note">
+          <kbd>V</kbd> select, <kbd>F</kbd> floor, <kbd>B</kbd> box, <kbd>W</kbd> wall, <kbd>R</kbd> rope,
+          <kbd>P</kbd> plate, <kbd>E</kbd> exit, <kbd>S</kbd> start, <kbd>G</kbd> grid.<br>
+          Selected: arrows move it (a column, or a row; <kbd>Shift</kbd> 8 rows), <kbd>Delete</kbd> removes it.
+          Drag an end of a floor, wall or rope to stretch it.<br>
+          <kbd>Ctrl Z</kbd> undo, <kbd>Ctrl Y</kbd> redo, <kbd>Ctrl S</kbd> save.
+        </p>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel tools row" id="tools"></div>
+      <div class="screen" id="screen">
+        <canvas id="scene" width="560" height="192"></canvas>
+        <canvas id="marks" width="1120" height="768"></canvas>
+      </div>
+      <div class="status"><span id="where">&nbsp;</span><span id="hint"></span></div>
+    </div>
+
+    <div>
+      <div class="panel props" id="roomProps"></div>
+      <div class="panel props" id="selProps"></div>
+      <div class="panel"><h2>Checks</h2><div id="checks"></div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+// ---------------------------------------------------------------------------
+// The rules, as tools/exportLevels.py has them (it has the last word: the
+// build stops if a room breaks one)
+// ---------------------------------------------------------------------------
+const COLUMNS = 80, ROWS = 192, BOX_HEIGHT = 6, MAX_FLOORS = 32, MAX_ROPES = 8;
+const EXIT_COLUMNS = 3, EXIT_HEIGHT = 28, FRAMES = 30;
+const COURSES = ["test", "tutorial", "standard", "expert"];
+// Heights a wall can be got over by (ledge.asm, room.asm)
+const MANTLE_MIN = 10, LEDGE_MIN = 27, LEDGE_MAX = 42, WALLRUN_MAX = 48;
+
+function check(room) {
+  const out = [], f = room.floors || [], b = room.boxes || [], w = room.walls || [], r = room.ropes || [];
+  const inCols = c => c >= 0 && c < COLUMNS, inRows = v => v > 0 && v < ROWS;
+  for (const [kind, items, rows] of [["floor", f, [0]], ["box", b, [0]], ["wall", w, [0, 1]], ["rope", r, [1, 2]]])
+    for (const it of items) {
+      const cols = kind === "rope" ? [it[0]] : it.slice(-2);
+      if (!cols.every(inCols) || cols[0] > cols[cols.length - 1]) out.push(`${kind} [${it}]: columns`);
+      if (!rows.every(i => inRows(it[i]))) out.push(`${kind} [${it}]: rows`);
+    }
+  for (const box of b) {
+    if (box[2] !== box[1] + 1) out.push(`box [${box}]: must be 2 columns wide (the vault is drawn for it)`);
+    if (box[0] - BOX_HEIGHT < 1) out.push(`box [${box}]: off the top`);
+  }
+  for (const [top, base, first, last] of w) {
+    if (base - top <= BOX_HEIGHT) out.push(`wall [${[top, base, first, last]}]: taller than a box, or it's a box`);
+    for (const [row, left, right] of f)
+      if (top < row && row < base && ((left <= first && first <= right) || (left <= last && last <= right)))
+        out.push(`floor [${[row, left, right]}] crosses the side of wall [${[top, base, first, last]}]`);
+  }
+  for (const [col, top, bottom] of r) if (top >= bottom) out.push(`rope [${[col, top, bottom]}]: top below bottom`);
+  if (f.length + b.length + w.length > MAX_FLOORS) out.push(`more than ${MAX_FLOORS} floors, boxes and walls`);
+  if (r.length > MAX_ROPES) out.push(`more than ${MAX_ROPES} ropes`);
+  if (!f.length) out.push("no floors");
+  else {
+    const bottom = Math.max(...f.map(x => x[0]));
+    if (!f.some(([row, l, rr]) => row === bottom && l === 0 && rr === COLUMNS - 1)) out.push("the bottom floor must go right across");
+  }
+  const [x, row, face] = room.start;
+  if (![1, -1].includes(face) || !f.some(([rr, l, ri]) => rr === row && l * 7 <= x && x < (ri + 1) * 7))
+    out.push(`start [${room.start}]: not on a floor`);
+  if (room.exit && room.exit[1] + EXIT_COLUMNS > COLUMNS) out.push("exit: off the side");
+  if (room.plate && room.plate[1] + 2 > COLUMNS) out.push("plate: off the side");
+  if (!!room.plate !== !!room.exit || !!room.plate !== ("time" in room)) out.push("a course room needs a plate, an exit and a time");
+  if (room.course !== undefined && !COURSES.includes(room.course)) out.push(`course ${room.course}: not one of ${COURSES.join(", ")}`);
+  if ("time" in room && Math.floor(COLUMNS * 7 * 256 / (room.time * FRAMES)) >= 7 * 256) out.push("time: too short for the bar");
+  const size = 13 + 4 * (f.length + b.length + r.length) + 5 * w.length + 1;
+  if (size > 256) out.push(`${size} bytes, more than loadRoom can read (256)`);
+  return out;
+}
+
+function checkAll(data) {
+  const out = [], names = data.rooms.map(r => r.name);
+  names.forEach((n, i) => {
+    if (names.indexOf(n) !== i) out.push(`two rooms called ${n}`);
+    if (!/^[A-Z0-9 ]+$/.test(n)) out.push(`room name "${n}": capitals, digits and spaces only (it's shown in the font)`);
+  });
+  if (names[0] !== "VIEWER") out.push("the first room must be the viewer's");
+  if (data.play && !names.includes(data.play)) out.push(`play: no room called ${data.play}`);
+  return out;
+}
+
+// How he gets over a block of this height
+function wayOver(height) {
+  if (height === BOX_HEIGHT) return ["vault", true];
+  if (height < MANTLE_MIN) return ["no way over: too tall to vault, too low to mantle", false];
+  if (height < LEDGE_MIN) return ["mantle (up or jump facing it)", true];
+  if (height <= LEDGE_MAX) return ["ledge climb (up facing it), or wall run", true];
+  if (height <= WALLRUN_MAX) return ["wall run only (jump while running at it)", true];
+  return ["no way up: taller than the wall run reaches", false];
+}
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+let data = null, handle = null, cur = 1, sel = null, tool = "select", grid = true;
+let undoStack = [], redoStack = [], dirty = false, drag = null, hover = null;
+const $ = id => document.getElementById(id);
+const room = () => data.rooms[cur];
+const KINDS = {floors: "floor", boxes: "box", walls: "wall", ropes: "rope"};
+
+function changed() {
+  undoStack.push(JSON.stringify(data)); if (undoStack.length > 200) undoStack.shift();
+  redoStack = []; dirty = true;
+}
+function restore(json) { data = JSON.parse(json); cur = Math.min(cur, data.rooms.length - 1); sel = null; dirty = true; render(); }
+function undo() { if (!undoStack.length) return; redoStack.push(JSON.stringify(data)); restore(undoStack.pop()); }
+function redo() { if (!redoStack.length) return; undoStack.push(JSON.stringify(data)); restore(redoStack.pop()); }
+
+// ---------------------------------------------------------------------------
+// Drawing: the scene as the game draws it, white on black
+// ---------------------------------------------------------------------------
+const scene = $("scene").getContext("2d"), marks = $("marks").getContext("2d");
+const SX = 2, SY = 4;   // marks canvas: 2 x 4 per pixel
+
+function px(x, y) { if (x >= 0 && x < 560 && y >= 0 && y < ROWS) scene.fillRect(x, y, 1, 1); }
+function hline(x0, x1, y) { for (let x = x0; x <= x1; x++) px(x, y); }
+function vline(x, y0, y1) { for (let y = y0; y <= y1; y++) px(x, y); }
+
+function drawScene(r) {
+  scene.fillStyle = "#000"; scene.fillRect(0, 0, 560, ROWS); scene.fillStyle = "#fff";
+  for (const [row, first, last] of r.floors || []) hline(first * 7, last * 7 + 6, row);
+  const block = (top, base, first, last) => {
+    hline(first * 7, last * 7 + 6, top);
+    for (let y = top + 1; y < base; y++) { px(first * 7, y); px(last * 7 + 6, y); }
+  };
+  for (const [base, first, last] of r.boxes || []) block(base - BOX_HEIGHT, base, first, last);
+  for (const [top, base, first, last] of r.walls || []) block(top, base, first, last);
+  for (const [col, top, bottom] of r.ropes || []) { hline(col * 7, col * 7 + 6, top - 1); vline(col * 7 + 3, top, bottom); }
+  if (r.plate) { const [row, col] = r.plate; hline(col * 7, col * 7 + 13, row - 2); hline(col * 7, col * 7 + 13, row - 1); }
+  if (r.exit) {     // shut, as at the start
+    const [row, col] = r.exit, x = col * 7;
+    for (let y = row - EXIT_HEIGHT; y < row; y++)
+      if (y === row - EXIT_HEIGHT || y % 2 === 0) hline(x, x + 20, y); else { px(x, y); px(x + 20, y); }
+  }
+}
+
+// The editor's marks, on a finer canvas
+function mrect(x0, y0, x1, y1, color, fill) {   // in screen pixels and rows, inclusive
+  const a = x0 * SX, b = y0 * SY, w = (x1 - x0 + 1) * SX, h = (y1 - y0 + 1) * SY;
+  if (fill) { marks.fillStyle = color; marks.fillRect(a, b, w, h); }
+  else { marks.strokeStyle = color; marks.lineWidth = 2; marks.strokeRect(a - 2, b - 2, w + 4, h + 4); }
+}
+
+function drawMarks(r) {
+  marks.clearRect(0, 0, 1120, 768);
+  if (grid) {
+    marks.fillStyle = "rgba(120,140,160,.16)";
+    for (let c = 0; c <= COLUMNS; c++) marks.fillRect(c * 7 * SX, 0, 1, 768);
+    for (let y = 0; y <= ROWS; y += 8) marks.fillRect(0, y * SY, 1120, 1);
+    marks.fillStyle = "rgba(120,140,160,.32)";
+    for (let c = 0; c <= COLUMNS; c += 10) marks.fillRect(c * 7 * SX, 0, 1, 768);
+  }
+  // Start: a figure standing there, facing the way he starts
+  const [x, row, face] = r.start;
+  marks.strokeStyle = marks.fillStyle = "#ff8a3c"; marks.lineWidth = 3;
+  const fx = (x + .5) * SX, fy = row * SY;
+  marks.beginPath(); marks.moveTo(fx, fy); marks.lineTo(fx, fy - 13 * SY);       // legs and body
+  marks.moveTo(fx, fy - 13 * SY); marks.lineTo(fx + face * 4 * SX, fy - 18 * SY);
+  marks.moveTo(fx, fy - 4 * SY); marks.lineTo(fx - 3 * SX, fy); marks.moveTo(fx, fy - 4 * SY); marks.lineTo(fx + 3 * SX, fy);
+  marks.moveTo(fx, fy - 13 * SY); marks.lineTo(fx, fy - 20 * SY); marks.stroke();
+  marks.beginPath(); marks.ellipse(fx, fy - 22 * SY, 2.2 * SX, 2 * SY, 0, 0, 7); marks.fill();
+  marks.beginPath(); marks.moveTo(fx + face * 6 * SX, fy - 10 * SY); marks.lineTo(fx + face * 10 * SX, fy - 10 * SY);
+  marks.lineTo(fx + face * 8 * SX, fy - 12 * SY); marks.stroke();
+  if (sel) { const b = bounds(r, sel); if (b) mrect(b[0], b[1], b[2], b[3], "#14f53c"); }
+  if (drag && drag.preview) { const b = bounds(drag.preview.room, drag.preview.sel); if (b) mrect(b[0], b[1], b[2], b[3], "rgba(20,245,60,.35)", true); }
+  if (hover && tool === "select" && !drag) { const h = hit(r, hover); if (h && !same(h, sel)) { const b = bounds(r, h); mrect(b[0], b[1], b[2], b[3], "rgba(255,255,255,.35)"); } }
+}
+
+// Box around a selection: [x0, y0, x1, y1] in pixels and rows
+function bounds(r, s) {
+  if (!s) return null;
+  const it = s.i === undefined ? r[s.kind] : (r[s.kind] || [])[s.i];
+  if (!it) return null;
+  switch (s.kind) {
+    case "floors": return [it[1] * 7, it[0], it[2] * 7 + 6, it[0]];
+    case "boxes": return [it[1] * 7, it[0] - BOX_HEIGHT, it[2] * 7 + 6, it[0] - 1];
+    case "walls": return [it[2] * 7, it[0], it[3] * 7 + 6, it[1] - 1];
+    case "ropes": return [it[0] * 7, it[1] - 1, it[0] * 7 + 6, it[2]];
+    case "plate": return [it[1] * 7, it[0] - 2, it[1] * 7 + 13, it[0] - 1];
+    case "exit": return [it[1] * 7, it[0] - EXIT_HEIGHT, it[1] * 7 + 20, it[0] - 1];
+    case "start": return [it[0] - 4, it[1] - 25, it[0] + 4, it[1] - 1];
+  }
+}
+const same = (a, b) => a && b && a.kind === b.kind && a.i === b.i;
+
+// What's under the pointer: the smallest things first
+function hit(r, p) {
+  const order = [["start"], ["plate"], ["exit"], ["ropes", 1], ["boxes", 1], ["walls", 1], ["floors", 1]];
+  for (const [kind, many] of order) {
+    const items = many ? (r[kind] || []).map((_, i) => ({kind, i})) : (r[kind] ? [{kind}] : []);
+    for (const s of items.reverse()) {
+      const b = bounds(r, s), pad = s.kind === "floors" ? 2 : 1;
+      if (p.x >= b[0] - pad && p.x <= b[2] + pad && p.y >= b[1] - pad && p.y <= b[3] + pad) return s;
+    }
+  }
+  return null;
+}
+
+// Ends that can be dragged to stretch: [name, x, y]
+function handles(r, s) {
+  if (!s || s.i === undefined) return [];
+  const it = r[s.kind][s.i];
+  switch (s.kind) {
+    case "floors": return [["first", it[1] * 7, it[0]], ["last", it[2] * 7 + 6, it[0]]];
+    case "walls": return [["first", it[2] * 7, (it[0] + it[1]) >> 1], ["last", it[3] * 7 + 6, (it[0] + it[1]) >> 1],
+                          ["top", (it[2] * 7 + it[3] * 7 + 6) >> 1, it[0]], ["base", (it[2] * 7 + it[3] * 7 + 6) >> 1, it[1]]];
+    case "ropes": return [["top", it[0] * 7 + 3, it[1]], ["bottom", it[0] * 7 + 3, it[2]]];
+  }
+  return [];
+}
+function handleAt(r, s, p) {
+  return handles(r, s).find(([, x, y]) => Math.abs(p.x - x) <= 4 && Math.abs(p.y - y) <= 3);
+}
+
+// Snap a row to a floor line near it (within 4 rows) that covers x
+function snapRow(r, x, y) {
+  let best = null;
+  const lines = [...(r.floors || []).map(([row, a, b]) => [row, a, b]), ...(r.walls || []).map(([t, , a, b]) => [t, a, b]),
+                 ...(r.boxes || []).map(([base, a, b]) => [base - BOX_HEIGHT, a, b])];
+  for (const [row, a, b] of lines)
+    if (a * 7 <= x && x <= b * 7 + 6 && Math.abs(row - y) <= 4 && (best === null || Math.abs(row - y) < Math.abs(best - y))) best = row;
+  return best ?? y;
+}
+// The floor line a box stands on: the nearest floor or wall top under the click
+function snapBase(r, x, y) { return snapRow(r, x, y); }
+
+// ---------------------------------------------------------------------------
+// Editing
+// ---------------------------------------------------------------------------
+const clampC = c => Math.max(0, Math.min(COLUMNS - 1, c)), clampR = v => Math.max(1, Math.min(ROWS - 1, v));
+
+function moved(r, s, dc, dy, dx) {     // a copy of selection s moved by dc columns (or dx pixels for the start), dy rows
+  const it = structuredClone(s.i === undefined ? r[s.kind] : r[s.kind][s.i]);
+  switch (s.kind) {
+    case "floors": { const w = it[2] - it[1]; it[0] = clampR(it[0] + dy); it[1] = Math.max(0, Math.min(COLUMNS - 1 - w, it[1] + dc)); it[2] = it[1] + w; break; }
+    case "boxes": { it[0] = clampR(it[0] + dy); it[1] = Math.max(0, Math.min(COLUMNS - 2, it[1] + dc)); it[2] = it[1] + 1; break; }
+    case "walls": { const w = it[3] - it[2]; it[0] = clampR(it[0] + dy); it[1] = clampR(it[1] + dy); it[2] = Math.max(0, Math.min(COLUMNS - 1 - w, it[2] + dc)); it[3] = it[2] + w; break; }
+    case "ropes": it[0] = clampC(it[0] + dc); it[1] = clampR(it[1] + dy); it[2] = clampR(it[2] + dy); break;
+    case "plate": it[0] = clampR(it[0] + dy); it[1] = Math.max(0, Math.min(COLUMNS - 2, it[1] + dc)); break;
+    case "exit": it[0] = clampR(it[0] + dy); it[1] = Math.max(0, Math.min(COLUMNS - 3, it[1] + dc)); break;
+    case "start": it[0] = Math.max(0, Math.min(559, it[0] + (dx ?? dc * 7))); it[1] = clampR(it[1] + dy); break;
+  }
+  return it;
+}
+function put(r, s, it) { if (s.i === undefined) r[s.kind] = it; else r[s.kind][s.i] = it; }
+
+function stretched(r, s, end, p) {
+  const it = structuredClone(r[s.kind][s.i]), c = clampC(Math.floor(p.x / 7)), y = clampR(p.y);
+  if (s.kind === "floors") { if (end === "first") it[1] = Math.min(c, it[2]); else it[2] = Math.max(c, it[1]); }
+  if (s.kind === "walls") {
+    if (end === "first") it[2] = Math.min(c, it[3]); else if (end === "last") it[3] = Math.max(c, it[2]);
+    else if (end === "top") it[0] = Math.min(y, it[1] - 1); else it[1] = Math.max(y, it[0] + 1);
+  }
+  if (s.kind === "ropes") { if (end === "top") it[1] = Math.min(y, it[2] - 1); else it[2] = Math.max(y, it[1] + 1); }
+  return it;
+}
+
+// What a drawing tool makes from a drag from a to b: [kind, item]
+function made(r, a, b) {
+  const ca = clampC(Math.floor(a.x / 7)), cb = clampC(Math.floor(b.x / 7));
+  const c0 = Math.min(ca, cb), c1 = Math.max(ca, cb);
+  switch (tool) {
+    case "floor": return ["floors", [clampR(a.y), c0, c1]];
+    case "box": { const base = snapBase(r, a.x, a.y), c = Math.min(ca, COLUMNS - 2); return ["boxes", [base, c, c + 1]]; }
+    case "wall": {
+      const base = snapRow(r, a.x, Math.max(a.y, b.y)), top = Math.min(a.y, b.y);
+      return ["walls", [clampR(Math.min(top, base - 1)), base, c0, c1]];
+    }
+    case "rope": return ["ropes", [ca, clampR(Math.min(a.y, b.y)), clampR(Math.max(a.y, b.y, Math.min(a.y, b.y) + 1))]];
+    case "plate": return ["plate", [snapRow(r, b.x, b.y), Math.min(cb, COLUMNS - 2)]];
+    case "exit": return ["exit", [snapRow(r, b.x, b.y), Math.min(cb, COLUMNS - 3)]];
+    case "start": return ["start", [Math.max(0, Math.min(559, b.x)), snapRow(r, b.x, b.y), r.start[2]]];
+  }
+}
+
+function pointAt(e) {
+  const rect = $("scene").getBoundingClientRect();
+  return {x: Math.max(0, Math.min(559, Math.floor((e.clientX - rect.left) / rect.width * 560))),
+          y: Math.max(0, Math.min(ROWS - 1, Math.floor((e.clientY - rect.top) / rect.height * ROWS)))};
+}
+
+const screenEl = $("screen");
+screenEl.addEventListener("pointerdown", e => {
+  if (!data) return;
+  const p = pointAt(e), r = room();
+  screenEl.setPointerCapture(e.pointerId);
+  if (tool === "select") {
+    const end = handleAt(r, sel, p);
+    if (end) { drag = {mode: "stretch", end: end[0], start: p, before: JSON.stringify(data)}; return; }
+    sel = hit(r, p);
+    drag = sel ? {mode: "move", start: p, orig: structuredClone(r), before: JSON.stringify(data)} : null;
+  } else drag = {mode: "make", start: p};
+  render();
+});
+screenEl.addEventListener("pointermove", e => {
+  if (!data) return;
+  const p = pointAt(e), r = room();
+  hover = p;
+  const col = Math.floor(p.x / 7);
+  $("where").textContent = `column ${col}, row ${p.y}, x ${p.x}`;
+  if (drag?.mode === "move") {
+    const dc = Math.round((p.x - drag.start.x) / 7), dy = p.y - drag.start.y;
+    put(r, sel, moved(drag.orig, sel, dc, dy, p.x - drag.start.x));
+    drag.moved = drag.moved || dc || dy || p.x !== drag.start.x;
+  } else if (drag?.mode === "stretch") {
+    put(r, sel, stretched(r, sel, drag.end, p)); drag.moved = true;
+  } else if (drag?.mode === "make") {
+    const [kind, it] = made(r, drag.start, p), pr = structuredClone(r);
+    if (pr[kind] && Array.isArray(pr[kind][0])) { pr[kind].push(it); drag.preview = {room: pr, sel: {kind, i: pr[kind].length - 1}}; }
+    else if (["floors", "boxes", "walls", "ropes"].includes(kind)) { pr[kind] = [it]; drag.preview = {room: pr, sel: {kind, i: 0}}; }
+    else { pr[kind] = it; drag.preview = {room: pr, sel: {kind}}; }
+  }
+  screenEl.style.cursor = tool === "select" && handleAt(r, sel, p) ? "ew-resize" : "crosshair";
+  render(true);
+});
+screenEl.addEventListener("pointerup", e => {
+  if (!data || !drag) return;
+  const p = pointAt(e), r = room();
+  if ((drag.mode === "move" || drag.mode === "stretch") && drag.moved) {
+    undoStack.push(drag.before); redoStack = []; dirty = true;
+  } else if (drag.mode === "make") {
+    changed();
+    const [kind, it] = made(r, drag.start, p);
+    if (["floors", "boxes", "walls", "ropes"].includes(kind)) { (r[kind] = r[kind] || []).push(it); sel = {kind, i: r[kind].length - 1}; }
+    else {
+      r[kind] = it; sel = {kind};
+      if (kind !== "start" && !("time" in r)) r.time = 30;
+    }
+  }
+  drag = null; render();
+});
+screenEl.addEventListener("pointerleave", () => { hover = null; $("where").innerHTML = "&nbsp;"; render(true); });
+
+// ---------------------------------------------------------------------------
+// Panels
+// ---------------------------------------------------------------------------
+const TOOLS = [["select", "Select", "V"], ["floor", "Floor", "F"], ["box", "Box", "B"], ["wall", "Wall", "W"],
+               ["rope", "Rope", "R"], ["plate", "Plate", "P"], ["exit", "Exit", "E"], ["start", "Start", "S"]];
+const HINTS = {select: "Click to select, drag to move. Drag a selected floor's, wall's or rope's end to stretch it.",
+  floor: "Drag across: a floor on that row.", box: "Click on the floor it stands on, at its left column (6 rows high, 2 columns wide).",
+  wall: "Drag from its top to the floor it stands on.", rope: "Drag from its top to its bottom.",
+  plate: "Click on the floor it's on.", exit: "Click on the floor it's on.", start: "Click where he starts, on a floor."};
+function setTool(t) { tool = t; render(); }
+
+function renderRooms() {
+  const ul = $("rooms"); ul.innerHTML = "";
+  const groups = [...COURSES.map(c => [c, data.rooms.map((r, i) => [r, i]).filter(([r]) => r.course === c)]),
+                  ["not in a course", data.rooms.map((r, i) => [r, i]).filter(([r]) => !r.course)]];
+  for (const [course, list] of groups) {
+    if (!list.length) continue;
+    const h = document.createElement("li"); h.className = "course"; h.textContent = course + (course === "test" ? " (not in the game)" : "");
+    ul.append(h);
+    for (const [r, i] of list) {
+      const li = document.createElement("li");
+      li.className = i === cur ? "cur" : "";
+      li.innerHTML = `<span></span>${data.play === r.name ? '<span class="play">plays</span>' : ""}`;
+      li.firstChild.textContent = r.name;
+      li.onclick = () => { cur = i; sel = null; render(); };
+      ul.append(li);
+    }
+  }
+  $("delRoom").disabled = cur === 0; $("dupRoom").disabled = cur === 0;
+}
+
+function field(label, value, onchange, type = "text") {
+  const l = document.createElement("label"); l.textContent = label;
+  const inp = document.createElement("input"); inp.type = type; inp.value = value;
+  inp.onchange = () => { changed(); onchange(type === "number" ? Number(inp.value) : inp.value); render(); };
+  l.append(inp); return l;
+}
+
+function renderRoomProps() {
+  const el = $("roomProps"), r = room(); el.innerHTML = "<h2>Room</h2>";
+  el.append(field("Name", r.name, v => { if (data.play === r.name) data.play = v.toUpperCase(); r.name = v.toUpperCase(); }));
+  if (cur === 0) { el.insertAdjacentHTML("beforeend", '<p class="note">The move viewer\'s lines. Its floors must stay on rows 121 and 180 (game.asm).</p>'); return; }
+  const l = document.createElement("label"); l.textContent = "Course";
+  const s = document.createElement("select");
+  for (const c of COURSES) s.add(new Option(c + (c === "test" ? " (not in the game)" : ""), c, false, r.course === c));
+  s.onchange = () => { changed(); r.course = s.value; render(); };
+  l.append(s); el.append(l);
+  el.append(field("Time (s)", r.time ?? "", v => { if (v) r.time = v; else delete r.time; }, "number"));
+  const n = document.createElement("label"); n.textContent = "Note";
+  const ta = document.createElement("textarea"); ta.value = r.note || "";
+  ta.onchange = () => { changed(); if (ta.value) r.note = ta.value; else delete r.note; render(); };
+  n.append(ta); el.append(n);
+  const row = document.createElement("div"); row.className = "row";
+  const play = document.createElement("button"); play.textContent = data.play === r.name ? "The game plays this room" : "Play this room in the game";
+  play.className = data.play === r.name ? "on" : "";
+  play.onclick = () => { changed(); data.play = r.name; render(); };
+  const face = document.createElement("button"); face.textContent = r.start[2] > 0 ? "Starts facing right" : "Starts facing left";
+  face.onclick = () => { changed(); r.start[2] = -r.start[2]; render(); };
+  row.append(play, face); el.append(row);
+  el.insertAdjacentHTML("beforeend", '<p class="note">The game starts in the room set to play (until there are menus): save, then run build.bat.</p>');
+}
+
+const PARTS = {floors: ["row", "first", "last"], boxes: ["row it stands on", "first", "last"], walls: ["top", "base", "first", "last"],
+               ropes: ["column", "top", "bottom"], plate: ["row", "column"], exit: ["row", "column"], start: ["x", "row"]};
+function renderSelProps() {
+  const el = $("selProps"), r = room();
+  if (!sel) { el.innerHTML = `<h2>Selected</h2><p class="note">${HINTS[tool]}</p>`; return; }
+  const it = sel.i === undefined ? r[sel.kind] : r[sel.kind][sel.i];
+  el.innerHTML = `<h2>${(KINDS[sel.kind] || sel.kind)}</h2>`;
+  const nums = document.createElement("div"); nums.className = "nums";
+  PARTS[sel.kind].forEach((name, k) => {
+    const l = document.createElement("label"); l.textContent = name;
+    const inp = document.createElement("input"); inp.type = "number"; inp.value = it[k];
+    inp.onchange = () => {
+      changed(); it[k] = Number(inp.value);
+      if (sel.kind === "boxes" && k === 1) it[2] = it[1] + 1;
+      render();
+    };
+    l.append(inp); nums.append(l);
+  });
+  el.append(nums);
+  if (sel.kind === "boxes" || sel.kind === "walls") {
+    const h = sel.kind === "boxes" ? BOX_HEIGHT : it[1] - it[0], [way, ok] = wayOver(h);
+    el.insertAdjacentHTML("beforeend", `<p class="way" style="color:var(--${ok ? "green" : "red"})">${h} rows: ${way}</p>`);
+  }
+  if (sel.kind === "ropes") el.insertAdjacentHTML("beforeend", '<p class="note">He can climb until his feet are 25 to 32 rows below the top, and reach it from a floor up to 19 rows below the bottom.</p>');
+  if (sel.kind === "floors") el.insertAdjacentHTML("beforeend", '<p class="note">Either jump gets him onto a floor up to 16 rows higher; a running jump is 46 pixels (6&frac12; columns) long.</p>');
+  if (sel.kind !== "start") {
+    const del = document.createElement("button"); del.textContent = "Delete"; del.style.marginTop = "8px";
+    del.onclick = removeSel; el.append(del);
+  }
+}
+
+function removeSel() {
+  if (!sel || sel.kind === "start") return;
+  changed(); const r = room();
+  if (sel.i === undefined) { delete r[sel.kind]; if (!r.plate && !r.exit) delete r.time; }
+  else r[sel.kind].splice(sel.i, 1);
+  sel = null; render();
+}
+
+function renderChecks() {
+  const problems = [...checkAll(data).map(p => "levels: " + p), ...check(room())];
+  const others = data.rooms.map((r, i) => i !== cur && check(r).length ? r.name : null).filter(Boolean);
+  $("checks").innerHTML = problems.length ? `<ul class="problems">${problems.map(p => `<li>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</li>`).join("")}</ul>`
+                                           : '<p class="ok">This room keeps all the rules.</p>';
+  if (others.length) $("checks").insertAdjacentHTML("beforeend", `<p class="note">Other rooms with problems: ${others.join(", ")}</p>`);
+}
+
+function render(quick) {
+  if (!data) return;
+  const r = room();
+  drawScene(drag?.preview && tool !== "select" ? drag.preview.room : r);
+  drawMarks(r);
+  if (quick) return;
+  $("tools").innerHTML = "";
+  for (const [t, name, key] of TOOLS) {
+    const b = document.createElement("button"); b.textContent = name; b.title = key; b.className = t === tool ? "on" : "";
+    b.onclick = () => setTool(t); $("tools").append(b);
+  }
+  const g = document.createElement("button"); g.textContent = "Grid"; g.className = grid ? "on" : ""; g.title = "G";
+  g.onclick = () => { grid = !grid; render(); }; $("tools").append(g);
+  $("hint").textContent = HINTS[tool];
+  renderRooms(); renderRoomProps(); renderSelProps(); renderChecks();
+  $("save").disabled = !dirty; $("undo").disabled = !undoStack.length; $("redo").disabled = !redoStack.length;
+  $("file").textContent = (handle ? handle.name : "levels.json") + (dirty ? " (not saved)" : "");
+  localStorage.setItem("dhgrunner-levels", JSON.stringify(data));
+}
+
+// ---------------------------------------------------------------------------
+// Rooms
+// ---------------------------------------------------------------------------
+function freeName(base) { let n = base, k = 2; while (data.rooms.some(r => r.name === n)) n = `${base} ${k++}`; return n; }
+$("newRoom").onclick = () => {
+  changed();
+  const course = room().course || "standard";
+  data.rooms.push({name: freeName("NEW ROOM"), course, start: [40, 184, 1], plate: [184, 12], exit: [184, 70], time: 30,
+                   floors: [[184, 0, 79]]});
+  cur = data.rooms.length - 1; sel = null; render();
+};
+$("dupRoom").onclick = () => {
+  changed(); const copy = structuredClone(room()); copy.name = freeName(copy.name);
+  data.rooms.splice(cur + 1, 0, copy); cur++; sel = null; render();
+};
+$("delRoom").onclick = () => {
+  if (cur === 0 || !confirm(`Delete ${room().name}?`)) return;
+  changed(); if (data.play === room().name) delete data.play;
+  data.rooms.splice(cur, 1); cur = Math.min(cur, data.rooms.length - 1); sel = null; render();
+};
+function moveRoom(way) {     // past the next room in the same course
+  const c = room().course; let j = cur + way;
+  while (j > 0 && j < data.rooms.length && data.rooms[j].course !== c) j += way;
+  if (j <= 0 || j >= data.rooms.length) return;
+  changed(); const [r] = data.rooms.splice(cur, 1); data.rooms.splice(j, 0, r); cur = j; render();
+}
+$("upRoom").onclick = () => moveRoom(-1);
+$("downRoom").onclick = () => moveRoom(1);
+
+// ---------------------------------------------------------------------------
+// Files: the File System Access API saves straight back to levels.json (Edge
+// and Chrome); elsewhere, Save downloads it
+// ---------------------------------------------------------------------------
+function serialize(d) {
+  // Numbers lists get a space after each comma; text is left alone
+  const line = v => Array.isArray(v) ? `[${v.map(line).join(", ")}]` : JSON.stringify(v);
+  const list = items => {     // up to 5 to a line
+    const out = [];
+    for (let i = 0; i < items.length; i += 5) out.push(items.slice(i, i + 5).map(line).join(", "));
+    return out.length <= 1 ? `[${out.join("")}]` : `[\n    ${out.join(",\n    ")}\n   ]`;
+  };
+  const ORDER = ["name", "course", "note", "start", "plate", "exit", "time", "boxes", "floors", "walls", "ropes"];
+  const room = r => {
+    const keys = [...ORDER.filter(k => k in r), ...Object.keys(r).filter(k => !ORDER.includes(k))];
+    return "  {\n" + keys.map(k => `   ${JSON.stringify(k)}: ${["boxes", "floors", "walls", "ropes"].includes(k) ? list(r[k]) : line(r[k])}`).join(",\n") + "\n  }";
+  };
+  const top = Object.keys(d).filter(k => k !== "rooms").map(k => ` ${JSON.stringify(k)}: ${JSON.stringify(d[k])}`);
+  return "{\n" + [...top, ` "rooms": [\n${d.rooms.map(room).join(",\n")}\n ]`].join(",\n") + "\n}\n";
+}
+
+function loaded(text, h) {
+  data = JSON.parse(text); handle = h; cur = Math.min(1, data.rooms.length - 1); sel = null;
+  undoStack = []; redoStack = []; dirty = false; render();
+}
+$("open").onclick = async () => {
+  if (dirty && !confirm("Discard the changes that aren't saved?")) return;
+  if (window.showOpenFilePicker) {
+    try {
+      const [h] = await showOpenFilePicker({types: [{description: "Levels", accept: {"application/json": [".json"]}}]});
+      loaded(await (await h.getFile()).text(), h);
+    } catch (e) { if (e.name !== "AbortError") alert(e.message); }
+  } else {
+    const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".json";
+    inp.onchange = async () => loaded(await inp.files[0].text(), null); inp.click();
+  }
+};
+async function save() {
+  if (!data) return;
+  const problems = data.rooms.flatMap(r => check(r).map(p => `${r.name}: ${p}`)).concat(checkAll(data));
+  if (problems.length && !confirm(`These break the rules, so the build will stop until they're fixed:\n\n${problems.slice(0, 8).join("\n")}\n\nSave anyway?`)) return;
+  const text = serialize(data);
+  if (handle && handle.createWritable) {
+    try { const w = await handle.createWritable(); await w.write(text); await w.close(); }
+    catch (e) { alert(e.message); return; }
+  } else {
+    const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type: "application/json"}));
+    a.download = "levels.json"; a.click();
+  }
+  dirty = false; render();
+}
+$("save").onclick = save;
+$("undo").onclick = undo;
+$("redo").onclick = redo;
+window.addEventListener("beforeunload", e => { if (dirty) e.preventDefault(); });
+
+document.addEventListener("keydown", e => {
+  if (!data || e.target.closest("input, textarea, select")) return;
+  const k = e.key.toLowerCase();
+  if (e.ctrlKey || e.metaKey) {
+    if (k === "z") { e.preventDefault(); undo(); } else if (k === "y") { e.preventDefault(); redo(); }
+    else if (k === "s") { e.preventDefault(); save(); }
+    return;
+  }
+  const t = TOOLS.find(([, , key]) => key.toLowerCase() === k);
+  if (t) { setTool(t[0]); return; }
+  if (k === "g") { grid = !grid; render(); return; }
+  if (k === "escape") { sel = null; render(); return; }
+  if ((k === "delete" || k === "backspace") && sel) { e.preventDefault(); removeSel(); return; }
+  const arrows = {arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1]};
+  if (arrows[k] && sel) {
+    e.preventDefault(); changed();
+    const [dc, dy] = arrows[k], r = room();
+    put(r, sel, moved(r, sel, dc, dy * (e.shiftKey ? 8 : 1), sel.kind === "start" ? dc * (e.shiftKey ? 7 : 1) : undefined));
+    render();
+  }
+});
+
+// The last session's rooms, until a file is opened (saving then needs a file)
+const kept = localStorage.getItem("dhgrunner-levels");
+if (kept) { try { data = JSON.parse(kept); dirty = true; render(); $("file").textContent = "Rooms from last time (not saved): open levels.json to save"; } catch {} }
+</script>
+</body>
+</html>

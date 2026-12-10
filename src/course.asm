@@ -1,7 +1,7 @@
 ;-----------------------------------------------------------------------------
 ; Paul Wasson - 2026
 ;-----------------------------------------------------------------------------
-; The course (the first level): a floor plate that opens the exit and starts the timer, the time
+; The course (each room's): a floor plate that opens the exit and starts the timer, the time
 ; left as a bar across the top of the screen, and the exit
 ;
 ; Stepping on the plate always starts again from the beginning. If time runs
@@ -14,20 +14,13 @@
 ; that is only on the pages.
 ;-----------------------------------------------------------------------------
 
-COURSE_TIME     = 30            ; seconds
-
-PLATE_ROW       = 184           ; row of the line it's on
-PLATE_COL       = 18            ; first of 2 columns
-EXIT_ROW        = 62
-EXIT_COL        = 8             ; first of 3 columns
+; The plate (2 columns), the exit (3 columns) and the time are the room's
+; (plateRow, plateCol, exitRow, exitCol, timeFrames, barSpeed in room.asm).
+; A room without a plate (the viewer's) has none of them
 EXIT_HEIGHT     = 28            ; rows
 
 BAR_COLUMNS     = 80            ; the whole width
 BAR_ROWS        = 3             ; (drawn by barColumn)
-TIME_FRAMES     = COURSE_TIME*30
-
-; Pixels (1/256) the bar loses each game frame
-BAR_SPEED       = BAR_COLUMNS*7*256/(COURSE_TIME*30)
 
 ; pageDirty bits
 DIRTY_PLATE     = %00000001
@@ -53,6 +46,47 @@ DIRTY_TITLE     = %00000100     ; the viewer's move name (game.asm)
 .endproc
 
 ;-----------------------------------------------------------------------------
+; loadCourse
+;
+; From loadRoom: where he has to be to be on the plate and in the exit
+;-----------------------------------------------------------------------------
+.proc   loadCourse
+    lda     plateRow            ; on the plate: standing on its line, with
+    jsr     feetRow             ; his hips over its 14 pixels
+    sta     plateTop
+    stx     plateTop+1
+    lda     plateCol
+    jsr     times112
+    lda     t112
+    sta     plateX
+    lda     t112+1
+    sta     plateX+1
+    lda     exitRow             ; in the exit: on its floor, in its middle 15
+    jsr     feetRow             ; pixels
+    sta     exitTop
+    stx     exitTop+1
+    lda     exitCol
+    jsr     times112
+    lda     t112
+    clc
+    adc     #3*16
+    sta     exitX
+    lda     t112+1
+    adc     #0
+    sta     exitX+1
+    rts
+
+; A (low), X (high) = (row A - 1) * 16
+feetRow:
+    sec
+    sbc     #1
+    jsr     rowTo124
+    tax
+    lda     tempZP
+    rts
+.endproc
+
+;-----------------------------------------------------------------------------
 ; updateCourse
 ;
 ; Every game frame while playing, after he has moved
@@ -60,19 +94,23 @@ DIRTY_TITLE     = %00000100     ; the viewer's move name (game.asm)
 .proc   updateCourse
 
     ; Plate
+    lda     plateRow
+    bne     :+
+    rts                         ; not a course
+:
     ldx     #0                  ; new plateDown
     lda     runnerY
-    cmp     #<((PLATE_ROW-1)*16)
+    cmp     plateTop
     bne     :+
     lda     runnerY+1
-    cmp     #>((PLATE_ROW-1)*16)
+    cmp     plateTop+1
     bne     :+
     lda     runnerX
     sec
-    sbc     #<(PLATE_COL*7*16)
+    sbc     plateX
     tay
     lda     runnerX+1
-    sbc     #>(PLATE_COL*7*16)
+    sbc     plateX+1
     bne     :+                  ; (14 pixels is 224, so the high byte is 0)
     cpy     #14*16
     bcs     :+
@@ -93,9 +131,9 @@ DIRTY_TITLE     = %00000100     ; the viewer's move name (game.asm)
     lda     #0
     sta     barPixels
     sta     barFraction
-    lda     #<TIME_FRAMES
+    lda     timeFrames
     sta     timeLeft
-    lda     #>TIME_FRAMES
+    lda     timeFrames+1
     sta     timeLeft+1
     lda     #$80
     sta     timerOn
@@ -110,17 +148,17 @@ plateDone:
 :
     ; Reached the exit? (It's always open while the timer is on)
     lda     runnerY
-    cmp     #<((EXIT_ROW-1)*16)
+    cmp     exitTop
     bne     notThere
     lda     runnerY+1
-    cmp     #>((EXIT_ROW-1)*16)
+    cmp     exitTop+1
     bne     notThere
     lda     runnerX
     sec
-    sbc     #<((EXIT_COL*7+3)*16)
+    sbc     exitX
     tay
     lda     runnerX+1
-    sbc     #>((EXIT_COL*7+3)*16)
+    sbc     exitX+1
     bne     notThere
     cpy     #15*16              ; the middle 15 pixels
     bcs     notThere
@@ -155,12 +193,13 @@ notThere:
 shorten:
     lda     barFraction
     sec
-    sbc     #<BAR_SPEED
+    sbc     barSpeed
     sta     barFraction
     lda     barPixels
-    sbc     #>BAR_SPEED
+    sbc     barSpeed+1
     bcs     :+
-    adc     #7                  ; into the next column (BAR_SPEED is < 7 pixels)
+    adc     #7                  ; into the next column (barSpeed is < 7 pixels:
+                                ; exportLevels.py checks)
     dec     barCols
     bpl     :+
     lda     #0
@@ -178,7 +217,6 @@ timeUp:
     ldx     #SND_SLAM
     jmp     playImportant       ; tail call
 .endproc
-.assert BAR_SPEED < 7*256, error, "updateCourse can only lose one column at a time"
 
 ;-----------------------------------------------------------------------------
 ; setExit: A = $80 to open the exit, 0 to shut it
@@ -260,7 +298,13 @@ done:
 ; the shutter's rows unless exitAll has bit 7 set
 ;-----------------------------------------------------------------------------
 .proc   drawExit
-    ldy     #EXIT_ROW-EXIT_HEIGHT
+    lda     exitRow
+    bne     :+
+    rts                         ; none
+:
+    sec
+    sbc     #EXIT_HEIGHT
+    tay
     bit     exitAll
     bmi     solid               ; the top
     iny                         ; (which never changes)
@@ -284,20 +328,24 @@ draw:
     jsr     setRow
     lda     exitPixels,x
     tay
-    lda     #EXIT_COL
+    lda     exitCol
     jsr     drawPixels
     lda     exitPixels+1,x
     tay
-    lda     #EXIT_COL+1
+    lda     exitCol
+    clc
+    adc     #1
     jsr     drawPixels
     lda     exitPixels+2,x
     tay
-    lda     #EXIT_COL+2
+    lda     exitCol
+    clc
+    adc     #2
     jsr     drawPixels
     ldy     temp2ZP
 next:
     iny
-    cpy     #EXIT_ROW
+    cpy     exitRow
     bne     rowLoop
     rts
 
@@ -312,27 +360,36 @@ exitPixels:
 ; Two rows high, or one when he's on it
 ;-----------------------------------------------------------------------------
 .proc   drawPlate
+    lda     plateRow
+    bne     :+
+    rts                         ; none
+:
     ldx     #$7f
     bit     plateDown
     bpl     :+
     ldx     #0
 :
-    ldy     #PLATE_ROW-2
-    jsr     plateRow
+    ldy     plateRow
+    dey
+    dey
+    jsr     drawRow
     ldx     #$7f
-    ldy     #PLATE_ROW-1
+    ldy     plateRow
+    dey
     ; fall through
 
 ; X = pixels, Y = row
-plateRow:
+drawRow:
     jsr     setRow
     txa
     tay
-    lda     #PLATE_COL
+    lda     plateCol
     jsr     drawPixels
     txa
     tay
-    lda     #PLATE_COL+1
+    lda     plateCol
+    clc
+    adc     #1
     jmp     drawPixels          ; tail call
 .endproc
 
@@ -431,6 +488,10 @@ barPixels:      .byte   0               ; pixels in the next one (0..6)
 barFraction:    .byte   0               ; and 1/256 pixels
 timeLeft:       .word   0               ; game frames
 pageDirty:      .byte   0,0             ; DIRTY_*
+plateTop:       .word   0               ; loadCourse: 12.4
+plateX:         .word   0
+exitTop:        .word   0
+exitX:          .word   0
 exitAll:        .byte   0               ; bit 7: drawExit draws all of it,
                                         ; clear: only the rows that change
 pageBar:        .byte   0,0             ; columns lit on each page

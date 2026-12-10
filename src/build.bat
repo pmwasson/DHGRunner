@@ -7,6 +7,7 @@ cd ..\build
 ::---------------------------------------------------------------------------
 python3 ..\tools\exportPoses.py > poseData.asm  || exit
 python3 ..\tools\font.py --asm > fontData.asm   || exit
+python3 ..\tools\exportLevels.py > levelData.asm || exit
 
 ::---------------------------------------------------------------------------
 :: Compile code

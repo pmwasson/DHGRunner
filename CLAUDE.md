@@ -9,6 +9,9 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 
 ## Files
 
+- `tools/editor.html` is the level editor (open in Edge or Chrome, then open `levels.json`; Save writes it straight back).
+- `tools/levels.json` is the source of truth for rooms (the viewer's and the test room so far), and `tools/exportLevels.py`
+  checks them and writes `build/levelData.asm` (see Level format).
 - `tools/poses.json` is the source of truth for animation: bone lengths and every frame's joint angles
   and placement for all 22 moves (107 frames).
 - `tools/skeleton.py` is reference forward kinematics in Python. It reads `poses.json` and gives joint
@@ -35,7 +38,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 - `src/course.asm` is the course: the start plate, the timer bar and the exit.
 - `src/font.asm` is the font for titles, menus and the controls screen (see Font). Its glyphs are in `tools/font.py`, which writes
   `build/fontData.asm` (`--asm`) and pictures (`--png`, `--styles`).
-- `src/room.asm` is the test room: the list of floors, boxes and walls, drawing them, landing, edges and collisions.
+- `src/room.asm` is rooms: unpacking one (`loadRoom`), drawing it, landing, edges and collisions.
 - `src/draw.asm` is the drawing code that exists in both main and aux. `src/defines.asm` has zero page and hardware addresses.
 - `disk/` has the blank ProDOS template (volume `/DHGRUNNER`) and the built `dhgrunner.dsk`. `build/` is not in git.
 
@@ -49,7 +52,8 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 
 ## Memory map
 
-- $0800-$1FFF free in both banks; $2000-$5FFF DHGR pages 1 and 2 (both banks).
+- $0800-$1FFF free in both banks, except main $0800-$0A11: the room in use (`loadRoom`'s arrays and ropes).
+  $2000-$5FFF DHGR pages 1 and 2 (both banks).
 - $6000-$BAFF main: the program, starting with the `MIRROR` segment (`draw.asm`, whose first instruction is `jmp main`).
 - Aux: `copyToAux` copies `MIRROR` to the same addresses, $6000 up. It must end below $8000 (the linker checks).
   $8000-$BFFF is a clean copy of the scenery: main's half of the screen, then aux's. The rest is free.
@@ -228,12 +232,13 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 
 ## Test room
 
-- A floor is a line he goes through on the way up and lands on on the way down. `Floor row, left, right` in `room.asm`,
-  with the ends in columns of 7 pixels. The bottom floor must go right across.
-- A box (`Box row, left, right`, row = the line it stands on) is a floor with solid sides, 6 rows high and 2 columns wide,
+- Rooms are in `tools/levels.json` (see Level format). The rules below are checked by `exportLevels.py` where they can be.
+- A floor is a line he goes through on the way up and lands on on the way down: row, first and last column of 7 pixels.
+  The bottom floor must go right across.
+- A box (row = the line it stands on, first, last column) is a floor with solid sides, 6 rows high and 2 columns wide,
   the size the vault is drawn for. Boxes go first in the list, need about 7 columns of clear floor on both sides, and
   mustn't be where he could jump up into one from below.
-- A wall (`Wall top, base, left, right`) is the same but taller and walkable on top. Only boxes (6 rows) can be vaulted.
+- A wall (top, base, first, last) is the same but taller and walkable on top. Only boxes (6 rows) can be vaulted.
   Walls go after any floor that runs along their top, so he stands on that floor, not the wall. The first one (34 rows,
   at the bottom right) replaced the two steps there (the user's choice). A floor mustn't cross a wall's side: the side is
   drawn a byte at a time and would cut it.
@@ -251,7 +256,7 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 
 ### Ledges
 
-- **Only the top corners of walls** are ledges (the user's choice; floor ends aren't, so level 1 plays as before).
+- **Only the top corners of walls** are ledges (the user's choice; floor ends aren't, so the test room plays as before).
   Walls `LEDGE_MIN` (27) to `LEDGE_MAX` (42) rows tall can be climbed: hanging, his feet are 25 rows below the top.
 - Up facing a wall within `LEDGE_RANGE` jumps at it (gliding to it in 4 game frames, so he grabs on the way up). Up held in
   the air grabs any ledge his hands reach, as does a running jump at a wall with up held. Grabbing snaps him to the climb's
@@ -270,11 +275,11 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   starts at Reach (the Approach is the run's Contact). During Reach (`MANTLE_FRAMES`, 8 game frames) he moves evenly to
   Hands down with his hand on the corner pixel, then the steps' own motion takes him onto the top, and `climbed` stands
   him there. Up held in the air also mantles a low wall his hands reach (`tryLedge`). Sounds: jump on Reach, hand on Hands
-  down, step on Crouch. Level 1 has no low wall yet: the test moves the room's wall (`wall_game`).
+  down, step on Crouch. The test room has no low wall: the test moves the room's wall (`wall_game`).
 
 ### Ropes
 
-- `Rope column, top, bottom` in `rope.asm`. Up next to a rope grabs it, from the floor (at an exit step) or any time in the air.
+- A rope is column, top, bottom in the room. Up next to a rope grabs it, from the floor (at an exit step) or any time in the air.
   Down grabs too, but only in the air. After letting go he can't grab again until up and down are released.
 - On it: up climbs with the drawn motion, **down slides** (the user prefers it to climbing down), left/right flip him to the
   other side, jump lets go, or leaps that way with left/right held. He stops at both ends. Sliding onto a floor gets him off.
@@ -305,15 +310,16 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - **Time is a bar across the top 3 rows** (the user's choice), shrinking smoothly. If it runs out the exit **slams shut**
   (no half-shut door: the user wants to avoid its corner cases), but he can carry on practicing. Reaching the open exit
   stops the bar. Three descending notes at 2, 1 and 0 seconds left (the last is the slam), and a jingle at the exit (the user's ideas). Neither the plate nor the exit is solid.
-- The test room is **the first level** (the user's layout): start bottom left, plate on the bottom floor, up the rope in the
+- The test room (the user's layout) is the only room in the **test course** (the user's choice: it was going to be the
+  first level, but the user will make the real levels with the editor). **The test course isn't part of the final game**
+  (development only: the menus and a release build leave it out). Start bottom left, plate on the bottom floor, up the rope in the
   pit, over the box, up the steps, along the top floor, over its box, catch the tall rope in the gap, climb, leap to the
-  exit on the high floor at the left. `course.asm` constants: one plate, one exit, `COURSE_TIME` = 30 s. The scripted run in
+  exit on the high floor at the left. One plate, one exit and the time (30 s) are the room's (`levels.json`). The scripted run in
   `testRunner.py course` takes 15.1 s. Later levels: several plates to press in order (the next one drawn solid was
   Claude's suggestion).
 - Things that change are drawn in the saved scenery at once and on each page (`pageDirty`) between erasing and drawing
   him. He can't reach the top rows, so the bar is only drawn on the pages (`drawBar`, in the second half of the frame).
 - Sounds that must be heard (open, slam, the countdown, the jingle) use `playImportant` or `playTune`, which steps' sounds can't cut off.
-- The floor list is nearly full (17 entries with a byte index): a proper level format should lift that.
 
 ## Font
 
@@ -347,7 +353,7 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 ## Full game (planned: the user's design)
 
-- **Three courses: tutorial, standard and expert.** Standard and expert are each 8-12 timed rooms, played in order.
+- **Three courses: tutorial, standard and expert** (plus the test course, for development only). Standard and expert are each 8-12 timed rooms, played in order.
 - **Tutorial:** one tiny room per move, with a line of text saying how to do it, in the font at the top ("PRESS > TO
   RUN", "PRESS [ TO JUMP"). Each room shows just that move: run = a single floor with the start and the exit; jump = the
   same with a pit. **The one place he can "die":** falling into a tutorial pit restarts the room (everywhere else there's
@@ -364,10 +370,27 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   wall as a line with the font's line routine (any pixel). A few hundred pixels a room, so about 0.1 s each.
 - **Level editor (decided):** a browser page like `preview.html`, for making the game's rooms (development only, not for
   players to make their own). It writes the level data, and the tests read the same file.
-- **Level format:** replaces the floor table (17 entries, byte index, nearly full). Per room, compact: floors, boxes,
-  walls, ropes, plate(s), exit, start, reference time, pits that restart (tutorial), and the tutorial text; baked into
-  the 14-byte floor records when the room loads. About 100 bytes a room, so 30 rooms is about 3K: it fits in memory
-  ($955F-$BAFF is free now), or rooms can load from disk per course.
+  **Started:** `tools/editor.html`. The room is drawn as the game draws it (DHR mono at the true pixel shape) with a
+  column grid. Tools: select (drag to move, drag an end to stretch, arrows nudge), floor, box, wall, rope, plate, exit,
+  start; boxes, plates, exits and the start snap to the floor line under them. Rooms: new, copy, reorder within a course,
+  delete, name, course, time, note, facing, and which room the game plays. It runs `exportLevels.py`'s checks live (kept
+  the same by hand: the exporter has the last word) and says how he gets over each box or wall (vault, mantle, ledge,
+  wall run, or no way). Undo/redo; saving keeps `levels.json`'s layout, so diffs stay small. Edge and Chrome save
+  straight to the file; other browsers download it. Still to come: a preview of the time bar and reach (jump arcs).
+- **Level format (built):** `tools/levels.json` has each room: start (x, floor row, facing), plate, exit, time (seconds),
+  boxes, floors, walls and ropes. `exportLevels.py` checks the rules (columns and rows in range, boxes 2 columns, walls
+  taller than boxes, no floor across a wall's side, the bottom floor right across, start on a floor, at most 32 floors and
+  8 ropes, a course room has a plate, exit and time, the bar loses under a column a game frame, under 256 bytes) and
+  writes each room compact: a 13-byte header (start x 12.4, row, facing; plate; exit; time in game frames; bar speed),
+  then 4 or 5 bytes an element (boxes, floors, walls, ropes in that order), then 0. The test room is 78 bytes.
+  `loadRoom` unpacks one into main $0800 up: **parallel arrays** for floors, boxes and walls (`floorRow`, `floorTopLo`,
+  ... indexed by X, stepped with `inx`, ending with a row of 0; this lifted the old 18-entry limit), and rope records.
+  The viewer's two lines are a room too (`ROOM_VIEWER`), loaded by Tab; `playRoom` is the room to play: `ROOM_PLAY`, from `"play"` in `levels.json` (the test room), until there are menus.
+  Room names are capitals, digits and spaces (they'll be shown in the font), all different; the viewer's is first.
+  Each room has a course (test, tutorial, standard, expert; the viewer's none), in file order: `courseLo/Hi` point at
+  each course's room numbers, ending with $FF. The test course has the test room.
+  The tests read the same file, and make variations by editing a room and writing it over the program's (`with_room`).
+  Still to come: several plates, a reference time per course, restarting pits, tutorial text.
 
 ## Next steps
 
