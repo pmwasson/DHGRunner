@@ -65,6 +65,7 @@ h2{font:700 18px "Space Grotesk",sans-serif;margin:0 0 10px}
           <button data-a="idle">Idle 1</button>
           <button data-a="idle2">Idle 2</button>
           <button data-a="cheer">Cheer</button>
+          <button data-a="lache">Lache (draft)</button>
           <button data-a="ropeup">Rope climb</button>
           <button data-a="letgo">Let go</button>
           <button data-a="fall">Fall</button>
@@ -211,6 +212,19 @@ const anims={
   const up={...S,...legs(8,5),...arms(140,170),air:1,name:"Fists up",hold:2};
   return[{...S,name:"Stand",hold:2},{...down,name:"Elbows out"},up,down,up,down,up,{...down,hold:3},
    {...S,...legs(12,6),...arms(45,30),name:"Lower arms"},{...S,name:"Stand",hold:2}];})()},
+ lache:{H:44,noGround:true,bar:{x:16,y:6},note:"Lache (draft for review, not in the game yet): caught on a fixed bar from a jump, one swing straight through, then let go. Both hands stay pinned to the bar while the body swings under it like a pendulum; the arms sit a little in front of the body line and are drawn 1.3 times long (as on the rope traverse) so they show clear of the head. Jump releases him: early at Under, on time at Sweep, late at Top, each on its own fixed arc, then Let go and Fall. With no press he swings back through Under to Swing back and drops (the last two frames).",frames:(()=>{
+  // Swing angle t: the body's angle from straight down, + = feet forward of the bar. The torso lies along it (lean -t)
+  // and the arms point 20 degrees in front of it (180 + t - 20), so the hands are just in front of the head.
+  const at=(t,name,legs,more={})=>({name,arm:1.3,anchor:"n_hand",ax:16,ay:6,lean:-t,hip_y:0,air:0,n_uarm:160+t,n_farm:160+t,f_uarm:160+t,f_farm:160+t,
+    n_thigh:legs[0],n_shin:legs[1],f_thigh:legs[2],f_shin:legs[3],...more});
+  const under=at(0,"Under",[10,0,0,-10]);
+  return[
+   at(-20,"Catch",[-20,-45,-10,-40],{sound:"hand"}),
+   under,
+   at(35,"Sweep",[85,75,75,65]),
+   at(75,"Top",[120,110,110,100],{hold:2}),
+   {...under,name:"Under (no press)",n_thigh:-10,n_shin:-25,f_thigh:-20,f_shin:-30},
+   at(-25,"Swing back",[-20,-35,-10,-30],{hold:2})];})()},
  ropeup:{H:60,noGround:true,vrope:22,travel:"up",baseY:10,note:"Climbing straight up a hanging rope, hand over hand, knees clamping the rope on each reach and legs pushing on each pull. With Moving on, each gripping hand stays fixed on the rope and he climbs up the screen; In place loops on the spot.",frames:(()=>{
   // Arms reach forward so they stand clear of the rope and head: straight arm 150/160 puts the hand high,
   // folded arm 30/160 puts it level with the shoulder; both hands land the same distance in front (on the rope).
@@ -331,6 +345,8 @@ function render(c,i,onion,ox=0,oy=0){
     if(box.posts)for(let y=box.bottom+1;y<31;y++){ctx.fillRect(x0,y,1,1);ctx.fillRect(x1,y,1,1)}}
   const A=anims[anim];
   if(A.rope!==undefined)for(let x=0;x<W;x++)ctx.fillRect(x,A.rope,1,1);
+  if(A.bar){const[bx,by]=toDHR([A.bar.x,A.bar.y]).map(Math.round);   // a lache bar: 7 pixels with end caps
+    for(let x=bx-3;x<=bx+3;x++)ctx.fillRect(x,by,1,1);ctx.fillRect(bx-3,by+1,1,1);ctx.fillRect(bx+3,by+1,1,1)}
   if(A.vrope!==undefined){const rx=Math.round(toDHR([A.vrope,0])[0]);for(let y=0;y<H;y++)ctx.fillRect(rx,y,1,1)}
   if(A.pit)for(let x=0;x<W;x++)if(x<14||x>W-15){ctx.fillRect(x,H-3,1,1);if((x+H)%2===0)ctx.fillRect(x,H-2,1,1);if(x%2===0)ctx.fillRect(x,H-1,1,1)}
   OX=ox;OY=oy+(A.baseY||0);

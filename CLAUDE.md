@@ -297,8 +297,11 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   and letting go to fly across a gap wider than a running jump can (aim for about 80-100 pixels against its 46).
 - **Catching is automatic:** a jump or running jump that brings his hands within a few pixels of a bar catches it,
   checked in every fall like ropes and ledges. **Down held: no catch**, so he drops past a bar to a floor below.
-- **One swing straight through**, a one-shot move like the vault (about 4 new frames: catch, swing under, legs sweep
-  forward and up, release; then `letgo` and `fall`). No hanging on the bar and no climbing.
+- **One swing straight through**, a one-shot move like the vault, then `letgo` and `fall`. No hanging on the bar and
+  no climbing. **Frames drawn and approved** (the user: "keep it as is"), in `preview.html` only so far (`lache`, not yet
+  in `poses.json`): Catch (hand sound), Under (early release), Sweep (on time), Top (late, hold 2), then for no press
+  Under and Swing back. Each is one swing angle: hands pinned to the bar, body along the angle, arms 20 degrees in front
+  of it and drawn 1.3 times long (as on the rope traverse) so they show clear of the head. 6 new poses (78 of 85).
 - **Jump releases, and its timing sets the arc** (the skill, chosen over automatic release, which played itself): a few
   release points along the swing, each with a **fixed arc**: early = low and short, on time = long, late = high and
   short. **No press: he swings back and drops** below the bar, costing time (no dying, as everywhere).
