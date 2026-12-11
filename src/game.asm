@@ -56,6 +56,26 @@ MAX_FALL        = 124           ; fastest fall (fallSpeed is a signed byte)
 
 PADDLE_JOINT    = 4             ; prepareFrame taps the paddle after this joint
 
+SPILL_FLASH     = 8             ; checkFrameTime: game frames the mark shows for
+FLASH_ROW       = 5             ; the last row rooms with a time keep clear
+
+; checkFrameTime: sample whether the picture is being drawn
+.macro  NotePicture
+.if ::DEVELOPMENT
+    jsr     notePicture
+.endif
+.endmacro
+
+; checkFrameTime: this half is slow on purpose (a new scene, starting a room
+; again, the bottom line's letters, the viewer's title), so don't count it.
+; Changes A
+.macro  SkipFrameCheck
+.if ::DEVELOPMENT
+    lda     #$80
+    sta     skipCheck
+.endif
+.endmacro
+
 ; facing: also the EOR to negate an x offset (then add 1)
 FACE_RIGHT      = 0
 FACE_LEFT       = $FF
@@ -154,6 +174,9 @@ done:
 
     jsr     checkMachine        ; doesn't return unless a 128K IIe or newer
     jsr     initMachine
+.if ::DEVELOPMENT
+    jsr     initFrameCheck
+.endif
     jsr     detectJoystick
     sta     CLR80COL            ; use RAMRD/RAMWRT for aux memory
     jsr     copyToAux
@@ -179,7 +202,9 @@ loop:
 :
     jsr     loadBox             ; erase what was last drawn on this page
     jsr     restoreBox
+    NotePicture
     jsr     drawChanges
+    NotePicture
 
     lda     #0
     sta     paddleTaps
@@ -187,6 +212,7 @@ loop:
     bit     PTRIG               ; start the paddle timer
     jsr     prepareFrame        ; taps it at about 1/3
     jsr     paddleTap           ; about 2/3
+    NotePicture
 
     jsr     readKeys
     jsr     lineFrame           ; the bottom line's typing
@@ -201,10 +227,20 @@ notTitle:
     jsr     updateCourse
     jsr     courseFrame         ; on to the next room of a course
 :
+.if ::DEVELOPMENT
+    ldx     #0
+    jsr     checkFrameTime
+.endif
     jsr     waitVBL
 
     jsr     drawRunner
+    NotePicture
     jsr     drawBar
+.if ::DEVELOPMENT
+    jsr     drawSpillFlash
+    ldx     #1
+    jsr     checkFrameTime
+.endif
     jsr     waitVBL
 
     ; Show the page just drawn and draw on the other one
@@ -1331,6 +1367,109 @@ iigs:
     jmp     soundTick           ; tail call
 
 .endproc
+
+;-----------------------------------------------------------------------------
+; checkFrameTime (development builds only: from HalfByteHero)
+;
+; Called just before each waitVBL in the main loop (X = 0 for the first half
+; of a game frame, 1 for the second): was the work longer than 1/60 s, so the
+; wait will run on to the next vertical blank and the game frame is late?
+; Each half starts at the start of a blank, so being in a blank now is the
+; next one, unless the work was shorter than the blank (the first half can
+; be: about 3,500 cycles against 4,550). So NotePicture samples it during
+; the work: being in a blank now after the picture has been seen is a spill.
+; Spills are counted in missedFrames (the first half, then the second: watch
+; them in the debugger; testRunner.py checks they stay 0) and flash a mark
+; at the top left of the screen (drawSpillFlash). Halves that are slow on
+; purpose (SkipFrameCheck) aren't counted. On a IIc the flag is a latch that
+; the wait leaves set, so it isn't checked there. Changes A
+;-----------------------------------------------------------------------------
+
+.if ::DEVELOPMENT
+.proc   checkFrameTime
+    bit     skipCheck
+    bmi     done
+    lda     machineType
+    cmp     #MACHINE_IIC
+    beq     done
+    lda     RDVBLBAR
+    eor     blankBit
+    bmi     done                ; in the picture: in time
+    bit     sawPicture
+    bpl     done                ; still the blank it started in
+    inc     missedFrames,x
+    bne     :+
+    dec     missedFrames,x      ; stop at 255
+:
+    lda     #SPILL_FLASH
+    sta     spillFlash
+done:
+    lda     #0
+    sta     sawPicture
+    sta     skipCheck
+    rts
+.endproc
+
+; Bit 7 of sawPicture set if the picture is being drawn (not the blank)
+.proc   notePicture
+    lda     RDVBLBAR
+    eor     blankBit
+    ora     sawPicture
+    sta     sawPicture
+    rts
+.endproc
+
+; RDVBLBAR's bit 7 is 0 in the blank on a IIe, 1 on a IIgs
+.proc   initFrameCheck
+    lda     machineType
+    cmp     #MACHINE_IIGS
+    bne     :+
+    lda     #$80
+    sta     blankBit
+:
+    rts
+.endproc
+
+; While spillFlash counts down, a mark at the top left of the page being drawn
+; (rooms with a time keep the rows there clear: not the title or the viewer)
+.proc   drawSpillFlash
+    ldy     #0
+    lda     spillFlash
+    beq     :+
+    dec     spillFlash
+    ldy     #$7f
+:
+    bit     onTitle
+    bmi     done
+    bit     playing
+    bpl     done
+    sty     flashPixels
+    ldx     #0
+    lda     drawPage
+    beq     :+
+    inx
+:
+    tya
+    cmp     pageFlash,x
+    beq     done                ; as it is
+    sta     pageFlash,x
+    ldy     #FLASH_ROW
+    jsr     setRow
+    lda     #0                  ; the first column (aux)
+    ldy     flashPixels
+    jmp     drawPixels          ; tail call
+done:
+    rts
+.endproc
+
+missedFrames:   .byte   0, 0    ; halves that ran over 1/60 s (stop at 255)
+spillFlash:     .byte   0       ; game frames left to show the mark
+sawPicture:     .byte   0       ; bit 7: the picture seen in this half
+skipCheck:      .byte   0       ; bit 7: don't check this half
+blankBit:       .byte   0       ; RDVBLBAR's bit 7 in the picture, EOR $80
+pageFlash:      .byte   0, 0    ; the mark on each page
+flashPixels:    .byte   0
+.endif
 
 ;-----------------------------------------------------------------------------
 ; Variables

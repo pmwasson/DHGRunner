@@ -297,17 +297,20 @@ done:
     lsr                         ; DIRTY_TITLE
     pha
     bcc     :+
+    SkipFrameCheck
     jsr     redrawTitle
 :
     pla
     lsr                         ; DIRTY_CLEAR
     pha
     bcc     :+
+    SkipFrameCheck
     jsr     clearLineRow
 :
     pla
     lsr                         ; DIRTY_LINE
     bcc     done
+    SkipFrameCheck
     ldx     #0
     lda     drawPage
     beq     :+

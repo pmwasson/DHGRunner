@@ -88,6 +88,7 @@ DIR_BACK        = 2
 
 .proc   startRoom
     pha
+    SkipFrameCheck              ; loadRoom alone is most of a frame
     lda     #0
     sta     keyDir
     sta     inputState

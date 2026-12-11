@@ -22,10 +22,12 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `tools/testRunner.py` assembles the game and tests it in a simulated IIe (`tools/sim6502.py`): drawing against a
-  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), reach (the jumps and the lache against the editor's model), the title screen (its demo twice), the menus (every screen pixel for pixel, a course, practice), saving (the best times file and the tick), and the tutorial (a scripted run through each room, a way back up after a miss, its text). No disk image or emulator needed.
+  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), reach (the jumps and the lache against the editor's model), the title screen (its demo twice), the menus (every screen pixel for pixel, a course, practice), saving (the best times file and the tick), the tutorial (a scripted run through each room, a way back up after a miss, its text), and standard (each standard or
+  expert room's routes, `course_routes`: the first is its reference time). Every test also fails if a game frame runs
+  over (`checkFrameTime`). No disk image or emulator needed.
   The whole run takes about 9 minutes (room about 3.5, title about 1.5, draw, viewer, play and menu under a minute each). The simulator runs about 5 times
   faster than a real IIe, and skips the wait for the vertical blank when no sound is playing (`vblWaitIIe`), which doubles that. Run it after changing code
-  or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room`, `course`, `reach`, `title`, `menu`, `save` or `tutorial`; `--png DIR` saves pictures).
+  or poses (`python3 tools/testRunner.py`, or just `draw`, `font`, `viewer`, `play`, `room`, `course`, `reach`, `title`, `menu`, `save`, `tutorial` or `standard`; `--png DIR` saves pictures).
   The screens in `menu.asm` don't flip pages, so their tests use `screen()` (run until one waits for input) instead of game frames.
 - `src/game.asm` is the main program: main loop, animation, position and drawing set up, and the move viewer
   (development builds only: Tab in the test room switches to it and back, the user's choice, as the tests use it; arrows = previous/next move, Space = in place / moving, F = face the other way,
@@ -203,6 +205,16 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 - **Measured cost** (6502 simulator): a run frame is about 11,000 cycles: 6,100 drawing, 3,200 erasing, 1,700 setup.
   The worst pose (vault takeoff) is 12,300. A 1/60 s frame is 17,030 cycles. The loop is locked to **30 fps**, split around
   a vertical blank (erase and set up, wait, draw, wait, flip), so each half has plenty to spare.
+- **Frame check** (`checkFrameTime`, from HalfByteHero, development builds only): just before each wait, was that half
+  longer than 1/60 s? Each half starts at the start of a blank, so being in a blank then means the next one, unless the
+  half was shorter than the blank (4,550 cycles): the first half can be (about 3,500 in the roll), so `NotePicture`
+  samples during it, and only a blank after the picture has been seen counts. Spills are counted in `missedFrames` (first
+  half, second half) and flash a 7-pixel mark at the top left (row 5, `FLASH_ROW`, in rooms with a time). Halves that are
+  slow on purpose aren't counted (`SkipFrameCheck`): a new scene, starting a room again (`loadRoom` is about 13,400
+  cycles), the bottom line's letters and clearing it, the viewer's title. Not checked on a IIc (its flag is a latch the
+  wait leaves set). The simulator models the blank, so the tests run the same check: **every test fails if a half runs
+  over**, and `play` checks a slow half is caught. Measured over the tutorial: the first half 3,500 to 11,200 cycles, the
+  second 5,400 to 13,000 (of 17,030).
 
 ## Controls (proposed, context-sensitive like Prince of Persia)
 
@@ -553,6 +565,12 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 ## Full game (planned: the user's design)
 
 - **Three courses: tutorial, standard and expert** (plus the test course, for development only). Standard and expert are each 8-12 timed rooms, played in order.
+  Their rooms have **playful names** (BOXES), not LEVEL 1 or L2 (the user's choice), and show their names, not text.
+- **Routes** (`course_routes` in `testRunner.py`, the `standard` test): each room's ways through, scripted, with their
+  details (take-off points, which way onto a floor) found by trying each choice and keeping the fastest that still lets
+  the rest of the route work (a running jump that lands but leaves him running off the edge doesn't count). The user
+  gives the route in the room's note when it isn't obvious. BOXES (the user's): right, up, left, up (jumps or the rope),
+  right: jumps 19.80 s, rope 20.93 s (the user is glad they're close).
 - **Tutorial:** built (see Tutorial).
 - **Timers:** each room has a reference time; the limit is that plus plenty of margin for standard and less for expert
   (a factor per course, to tune). A scripted run of each room in `testRunner.py`, like `course` (15.1 s now), can measure
@@ -597,6 +615,6 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 ## Next steps
 
-1. HalfByteHero's `checkFrameTime` to show when either half of a game frame runs over 1/60 s, and a room with bars.
-2. The full game (above): the level format, editor, title screen, menus, room selection, courses and practice are built;
-   the tutorial's first draft is in; next the user's changes to it, then reference times.
+1. The full game (above): the level format, editor, title screen, menus, room selection, courses, practice and the
+   tutorial are built; next the standard course (the user's rooms, with each room's route in its note), scripted runs
+   for reference times (several routes, details tuned automatically), then expert. The frame check is built.

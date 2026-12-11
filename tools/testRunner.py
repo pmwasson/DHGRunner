@@ -274,6 +274,7 @@ class Game:
         self.pc = labels["main"]
         self.sounds = []        # (move, step, SND_*) for each sound started
         self.skip_wait = True   # False to run every cycle of waitVBL
+        self.allow_spills = False       # True: checkFrameTime may count some
         self.slow = set()       # flips that may come late (see press)
         self.title = None       # the viewer's move name, as last shown
         self.changed = {}       # changing(), for each room
@@ -370,6 +371,8 @@ class Game:
                 if self.pc == self.labels["playSound"]:
                     self.sounds.append((self.move, self.get("stepIndex"), m.x))
                 self.pc = m.step(self.pc)
+            spills = m.main[self.labels["missedFrames"]:self.labels["missedFrames"] + 2]
+            assert self.allow_spills or not any(spills), f"a game frame ran over (checkFrameTime: {list(spills)} halves) during {self.move}"
             if flips < 4 or self.get("newScene"):
                 yield set()             # still starting up, or about to switch
                 continue
@@ -408,6 +411,7 @@ class Game:
         key = self.get("roomIndex")
         if key not in self.changed:
             out = {(x, y) for x in range(560) for y in range(TICK_ROW + 2)}
+            out |= {(x, FLASH_ROW) for x in range(7)}      # checkFrameTime's mark
             plate_row, plate_col, exit_row, exit_col = (self.get(n) for n in ("plateRow", "plateCol", "exitRow", "exitCol"))
             if plate_row:
                 out |= {(x, y) for x in range(plate_col * 7, plate_col * 7 + 14) for y in (plate_row - 2, plate_row - 1)}
@@ -581,6 +585,7 @@ def title_screen(cache=[]):
 PRESS_TOP = 169         # rows: the bottom of the title's box is on 168
 LINE_TOP = 170          # line.asm: the bottom line of text is cleared from here
 TICK_ROW = 3            # course.asm: the best time's tick, 2 rows under the time bar
+FLASH_ROW = 5           # game.asm: checkFrameTime's mark (never seen in the tests)
 TIMES_FILE = "RUNNER.DATA"      # save.asm: the best times
 
 
@@ -757,7 +762,42 @@ def test_play(program, labels, png):
                   f"and {min(second)}-{max(second)} of 255")
             assert 70 < min(first) and max(first) < 105 and 150 < min(second) and max(second) < 185
     test_jumps(program, labels, png)
-    print("play: joystick and keyboard scripts, sounds, and jumps")
+    test_frame_time(program, labels)
+    print("play: joystick and keyboard scripts, sounds, and jumps, and a game frame that runs over")
+
+
+def test_frame_time(program, labels):
+    """checkFrameTime: a half of a game frame that runs over 1/60 s is counted
+    and flashes the mark. (First halves shorter than the blank, which mustn't
+    count, are common in the tutorial: frames() checks none are counted.)"""
+    game = Game(program, labels)
+    game.skip(8)
+    game.allow_spills = True
+    m, missed = game.m, labels["missedFrames"]
+    mark = {(x, FLASH_ROW) for x in range(7)}
+
+    def slow(entry, extra):
+        """Run 2 game frames, with extra cycles once at this routine (as if
+        it took that much longer)."""
+        step, once = m.step, [extra]
+
+        def hooked(pc):
+            if pc == labels[entry] and once:
+                m.cy += once.pop()
+            return step(pc)
+        m.step = hooked
+        m.main[missed:missed + 2] = bytes(2)
+        game.skip(2)
+        m.step = step
+        return list(m.main[missed:missed + 2])
+
+    # Too long: each half
+    for half, entry in enumerate(("animate", "drawBar")):
+        got = slow(entry, 12000)
+        assert got == [half == 0, half == 1], (entry, got)
+        assert mark <= m.pixels(1 + m.page2), "no mark"
+    game.skip(10)
+    assert not mark & m.pixels(1 + m.page2), "the mark stayed"
 
 
 def test_vault(game, put, standing_on, png):
@@ -2657,6 +2697,88 @@ def back_up(p, wall_row, plate_x):
     assert g.get("timerOn"), f"{p.name}: didn't get back to the plate"
 
 
+def course_routes():
+    """The standard and expert rooms' routes: name -> {route: script(player)}.
+    Each is the fastest found by trying the choices along it (where to take
+    off, which way onto a floor) and keeping the quickest that still lets the
+    rest of the route work. The first is the room's reference."""
+    routes = {}
+
+    def route(room, name):
+        def add(f):
+            routes.setdefault(room, {})[name] = f
+            return f
+        return add
+
+    def vault(p, d, x):
+        g = p.game
+        p.go(d, lambda: g.x > x if d > 0 else g.x < x)
+        p.go(d, lambda: g.move == "vault", jump=True)
+        p.go(d, lambda: g.move == "run")
+
+    def jump_on(p, d, x, row):
+        g = p.game
+        p.go(d, lambda: g.x > x if d > 0 else g.x < x)
+        p.go(d, p.on(row), jump=True)
+
+    def boxes_start(p):
+        """Over the box, up the steps, and back left over both boxes."""
+        vault(p, 1, 124)
+        jump_on(p, 1, 306, 159)
+        jump_on(p, 1, 380, 151)
+        jump_on(p, 1, 400, 138)                         # a running jump, up through it
+        vault(p, -1, 412)
+        vault(p, -1, 272)
+
+    def boxes_end(p):
+        vault(p, 1, 144)
+        vault(p, 1, 288)
+        p.exit(1)
+
+    @route("BOXES", "jump up")
+    def _(p):
+        g = p.game
+        boxes_start(p)
+        jump_on(p, -1, 150, 124)
+        p.go(0, lambda: g.move == "stop")
+        p.go(0, p.on(110), jump=True)                   # pressed while he stops: as soon as he can
+        boxes_end(p)
+
+    @route("BOXES", "rope")
+    def _(p):
+        g = p.game
+        boxes_start(p)
+        p.go(-1, lambda: g.x < 78)
+        p.go(-1, lambda: g.move == "ropeup", up=1, jump=True)
+        p.go(0, lambda: g.y < 112, up=1)
+        p.go(1, p.on(110), jump=True)                   # leap to the top floor
+        boxes_end(p)
+
+    return routes
+
+
+def test_standard(program, labels):
+    """Each standard room with a route: every route to the exit within its time
+    (the first is the room's reference time)."""
+    names = [room["name"] for room in ROOMS]
+    rooms = [room for room in ROOMS if room.get("course") in ("standard", "expert")]
+    routes = course_routes()
+    assert set(routes) <= {room["name"] for room in rooms}, "a route for a room that isn't in standard or expert"
+    times = []
+    for room in rooms:
+        if room["name"] not in routes:
+            continue
+        got = []
+        for name, script in routes[room["name"]].items():
+            p = Player(Game(program, labels, room=names.index(room["name"])), room["name"])
+            script(p)
+            assert p.frames < room["time"] * 30, f"{room['name']}, {name}: {p.frames / 30:.1f} s, over {room['time']}"
+            got.append(f"{name} {p.frames / 30:.2f}")
+        times.append(f"{room['name'].lower()} ({', '.join(got)})")
+    missing = [room["name"].lower() for room in rooms if room["name"] not in routes]
+    print("standard: " + "; ".join(times) + " s" + (f" (no route yet: {', '.join(missing)})" if missing else ""))
+
+
 def test_tutorial(program, labels):
     """Each tutorial room: a scripted run to the exit within its time, a way
     back up where a miss lands lower, and its text on the bottom lines."""
@@ -2709,11 +2831,11 @@ def test_tutorial(program, labels):
 
 def main():
     parser = argparse.ArgumentParser(description="Test the game in a simulated Apple IIe")
-    parser.add_argument("tests", nargs="*", metavar="draw font viewer play room course reach title menu save tutorial")
+    parser.add_argument("tests", nargs="*", metavar="draw font viewer play room course reach title menu save tutorial standard")
     parser.add_argument("--png", type=Path, help="folder to save pictures in")
     args = parser.parse_args()
-    if set(args.tests) - {"draw", "font", "viewer", "play", "room", "course", "reach", "title", "menu", "save", "tutorial"}:
-        parser.error("the tests are draw, font, viewer, play, room, course, reach, title, menu, save and tutorial")
+    if set(args.tests) - {"draw", "font", "viewer", "play", "room", "course", "reach", "title", "menu", "save", "tutorial", "standard"}:
+        parser.error("the tests are draw, font, viewer, play, room, course, reach, title, menu, save, tutorial and standard")
     if args.png:
         args.png.mkdir(parents=True, exist_ok=True)
     program, labels = assemble()
@@ -2740,6 +2862,8 @@ def main():
         test_save(program, labels)
     if not args.tests or "tutorial" in args.tests:
         test_tutorial(program, labels)
+    if not args.tests or "standard" in args.tests:
+        test_standard(program, labels)
     print("all passed")
 
 

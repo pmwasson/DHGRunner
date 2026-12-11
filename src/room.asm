@@ -85,6 +85,7 @@ ROOM_BAR        = 5
 ; tenths of a second. Page 2 is the next to be drawn on afterward
 ;-----------------------------------------------------------------------------
 .proc   setUpScene
+    SkipFrameCheck
     sta     LOWSCR
     lda     #$00
     sta     newScene
