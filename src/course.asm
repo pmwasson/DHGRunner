@@ -144,7 +144,6 @@ feetRow:
     lda     #$80
     sta     timerOn
     jsr     setExit
-    jsr     plateStarted        ; (play.asm)
     ldx     #SND_OPEN
     jmp     playImportant       ; tail call
 plateDone:

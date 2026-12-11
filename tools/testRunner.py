@@ -2213,6 +2213,7 @@ def test_title(program, labels, png):
 
 MENU_ITEMS = ("TUTORIAL", "STANDARD", "EXPERT", "PRACTICE", "CONTROLS", "QUIT", "TEST")     # menu.asm
 MENU_ROW = 8 - len(MENU_ITEMS)
+MENU_LINE = (23 + MENU_ROW * 24) // 2                   # the line across, under the title
 PRACTICE_COURSES = ("tutorial", "standard", "expert", "test")
 KEY_RETURN = 0x8D
 
@@ -2227,6 +2228,7 @@ def menu_pixels(cursor):
     enabled = [has_rooms("tutorial"), has_rooms("standard"), has_rooms("expert"),
                any(map(has_rooms, PRACTICE_COURSES)), True, True, has_rooms("test")]
     out = font.draw("D.H.G.RUNNER", 4, 0) | font.draw(">", 4, MENU_ROW + cursor)
+    out |= {(x, MENU_LINE) for x in range(560)}
     for i, (item, ok) in enumerate(zip(MENU_ITEMS, enabled)):
         out |= font.draw(item, 6, MENU_ROW + i, thin=not ok, dots=0 if ok else 2)
     return out
@@ -2242,26 +2244,29 @@ def seconds(t):
     return f"{t // 30}.{hundredths(t % 30):02d}"
 
 
+PAGE_ROOMS, TILE_LEFT, TILE_STEP, TILE_TOP = 3, 43, 161, 68       # menu.asm
+
+
 def thumb_pixels(room, tile):
-    """menu.asm's thumbnail of room in tile: 1/5 size, in the middle of it."""
-    left, top = tile % 4 * 140 + 14, 24 + tile // 4 * 48 + 5
-    x5, y5 = (lambda c: c * 7 // 5), (lambda r: r // 5)
-    mid = lambda c: (x5(c) + x5(c + 1)) // 2
+    """menu.asm's thumbnail of room in tile (0 to 2 across the page): 1/4 size."""
+    left, top = TILE_LEFT + tile * TILE_STEP + 6, TILE_TOP + 4
+    x4, y4 = (lambda c: c * 7 // 4), (lambda r: r // 4)
+    mid = lambda c: (x4(c) + x4(c + 1)) // 2
     out = set()
 
     def across(first, last, row):
-        out.update((left + x, top + y5(row)) for x in range(x5(first), x5(last + 1)))
+        out.update((left + x, top + y4(row)) for x in range(x4(first), x4(last + 1)))
 
     def down(x, row, base):
-        out.update((left + x, top + y) for y in range(y5(row), y5(base) + 1))
+        out.update((left + x, top + y) for y in range(y4(row), y4(base) + 1))
 
     def block(row, base, first, last):
         if first == last:
             down(mid(first), row, base)
         else:
             across(first, last, row)
-            down(x5(first), row, base)
-            down(x5(last + 1) - 1, row, base)
+            down(x4(first), row, base)
+            down(x4(last + 1) - 1, row, base)
 
     for row, first, last in room.get("floors", []):
         across(first, last, row)
@@ -2280,22 +2285,38 @@ def thumb_pixels(room, tile):
 
 
 def frame_pixels(tile):
-    left, top = tile % 4 * 140, 24 + tile // 4 * 48
-    return ({(left + 4 + x, top + y) for x in range(132) for y in (1, 46)} |
-            {(left + x, top + 2 + y) for x in (4, 135) for y in range(44)})
+    left, top = TILE_LEFT + tile * TILE_STEP, TILE_TOP
+    return ({(left + x, top + y) for x in range(152) for y in (0, 55)} |
+            {(left + x, top + y) for x in (0, 151) for y in range(1, 55)})
 
 
-def room_screen(rooms, course, chosen, best=None):
-    """The room selection: course's rooms (levels.json rooms), chosen framed,
-    with its best time (game frames) if it has one."""
+def clock(t):
+    """Game frames as play.asm's putClock shows them: 1:52.30."""
+    return f"{t // 1800}:{t // 30 % 60:02d}.{hundredths(t % 30):02d}"
+
+
+def room_screen(rooms, course, chosen, best=None, course_best=None, others=True):
+    """The room selection: course's rooms (levels.json rooms), the page with
+    chosen on it, chosen framed, with its best time and the course's (game
+    frames) if they have them. others: ^ and down for other courses."""
     import font
-    out = font.draw(f"<{course.upper()}>", 0, 0) | frame_pixels(chosen)
-    out |= font.draw(f"{chosen + 1} {rooms[chosen]['name']}", 0, 7)
-    if best is not None:
-        text = f"*{seconds(best)}"
-        out |= font.draw(text, 20 - len(text), 0)
-    for tile, room in enumerate(rooms):
+    centered = lambda text, row, thin=False: font.draw(text, (20 - len(text)) // 2, row, thin=thin)
+    out = centered(course.upper(), 0)
+    if others:
+        out |= font.draw("^", 0, 0) | font.draw("_", 19, 0)
+    if course_best is not None:
+        out |= centered(f"BEST {clock(course_best)}", 1, True)
+    page = chosen // PAGE_ROOMS * PAGE_ROOMS
+    for tile, room in enumerate(rooms[page:page + PAGE_ROOMS]):
         out |= thumb_pixels(room, tile)
+    out |= frame_pixels(chosen - page)
+    if page:
+        out |= font.draw("<", 0, 3)
+    if page + PAGE_ROOMS < len(rooms):
+        out |= font.draw(">", 19, 3)
+    out |= centered(f"{chosen + 1} {rooms[chosen]['name']}", 6)
+    if best is not None:
+        out |= centered(f"BEST {seconds(best)}", 7, True)
     return out
 
 
@@ -2305,8 +2326,7 @@ def results_screen(course, times, records, total_record):
     for i, (t, record) in enumerate(zip(times, records)):
         col, row = (5, i) if len(times) <= 6 else (i // 6 * 10, i % 6)
         out |= font.draw(f"{i + 1:2d} {seconds(t):>5}" + "*" * record, col, row + 1)
-    t = sum(times)
-    text = f"TOTAL {t // 1800}:{t // 30 % 60:02d}.{hundredths(t % 30):02d}" + "*" * total_record
+    text = f"TOTAL {clock(sum(times))}" + "*" * total_record
     return out | font.draw(text, (20 - len(text)) // 2, 7)
 
 
@@ -2392,8 +2412,9 @@ def test_menu(program, labels, png):
     assert game.m.pixels(1) == menu_pixels(1), "Esc in a course didn't go to the menu"
     print(f"menu: the items, a course twice ({seconds(t)} s, then skipped ahead), the line and the results")
 
-    # The room selection: left and right go through the courses with rooms.
-    # A best time of 99.97 (2999 game frames: the table's last entry)
+    # The room selection: up and down go through the courses with rooms, left
+    # and right through the rooms, 3 a page. A best time of 99.97 (2999 game
+    # frames: the table's last entry)
     table = game.m.main[labels["hundredths"]:labels["hundredths"] + 30]
     assert list(table) == [hundredths(f) for f in range(30)], "the hundredths table"
     t = 2999
@@ -2402,51 +2423,61 @@ def test_menu(program, labels, png):
     game.screen(KEY_RETURN)
     course_rooms = {c: [r for r in ROOMS if r.get("course") == c] for c in PRACTICE_COURSES}
     course_rooms["standard"] = [room]
-    assert game.m.pixels(1) == room_screen(course_rooms["standard"], "standard", 0, t), "the room selection"
+    def course_best(course):
+        i = el.COURSES.index(course)
+        best = game.m.main[labels["courseBestLo"] + i] + 256 * game.m.main[labels["courseBestHi"] + i]
+        return None if best == 0xFFFF else best
+
+    standard_best = course_best("standard")
+    assert standard_best is not None, "no best for the course just run"
+    assert game.m.pixels(1) == room_screen(course_rooms["standard"], "standard", 0, t, standard_best), \
+        "the room selection"
     if png:
         save_png(png / "rooms.png", game.m.pixels(1), 560, 192, 2, 4)
     order = [c for c in PRACTICE_COURSES if course_rooms[c]]
     i = order.index("standard")
-    for key, step in ((KEY_RIGHT, 1), (KEY_RIGHT, 1), (KEY_LEFT, -1), (KEY_LEFT, -1)):
+    for key, step in ((KEY_DOWN, 1), (KEY_DOWN, 1), (KEY_UP, -1), (KEY_UP, -1)):
         i = (i + step) % len(order)
         game.screen(key)
-        rooms = course_rooms[order[i]]
-        chosen = 0 if step > 0 else len(rooms) - 1
-        assert game.m.pixels(1) == room_screen(rooms, order[i], chosen, t if order[i] == "standard" else None), \
-            f"the room selection in {order[i]}"
+        c = order[i]
+        assert game.m.pixels(1) == room_screen(course_rooms[c], c, 0, t if c == "standard" else None,
+                                               course_best(c)), f"the room selection in {c}"
+    assert order[i] == "standard"
+    # Pages, in the tutorial
+    game.screen(KEY_UP)
+    assert order[(i - 1) % len(order)] == "tutorial"
+    tutorial = course_rooms["tutorial"]
+    room_best = lambda r: m_best(ROOMS.index(r))
+    m_best = lambda k: (lambda v: None if v == 0xFFFF else v)(game.m.main[labels["bestLo"] + k] + 256 * game.m.main[labels["bestHi"] + k])
+    chosen = 0
+    for key, step in ((KEY_LEFT, 0), (KEY_RIGHT, 1), (KEY_RIGHT, 1), (KEY_RIGHT, 1), (KEY_RIGHT, 1), (KEY_LEFT, -1),
+                      (KEY_LEFT, -1)) + ((KEY_RIGHT, 1),) * (len(tutorial) - 1):
+        chosen = max(0, min(len(tutorial) - 1, chosen + step))
+        game.screen(key)
+        assert game.m.pixels(1) == room_screen(tutorial, "tutorial", chosen, room_best(tutorial[chosen]),
+                                               course_best("tutorial")), f"the room selection at tutorial room {chosen + 1}"
+        if png and chosen == 4:
+            save_png(png / "rooms2.png", game.m.pixels(1), 560, 192, 2, 4)
+    game.screen(KEY_DOWN)
 
-    # Practice: PRESS ESC TO END after the exit, gone at the plate, not again
+    # Practice: after the exit and the cheer, back to the room selection
     game.leave_screen(KEY_RETURN)
     assert game.get("roomIndex") == level and game.get("playMode") == 2
     game.skip(20)
     assert not line(game), "practice shows the room's name"
     game.hold(1, True)
     for _ in game.frames(200):
-        if game.get("escShown"):
+        if game.get("roomDone"):
             break
+    assert game.get("roomDone"), "never reached the exit"
     game.hold(0)
-    game.skip(100)
-    assert line(game) == font.draw("PRESS ESC TO END", 2, 7), "no PRESS ESC TO END"
-    assert game.get("roomIndex") == level and game.get("playMode") == 2, "practice didn't stay in the room"
-    game.hold(-1, True)
-    for _ in game.frames(200):
-        if game.get("timerOn"):
-            break
-    assert game.get("timerOn"), "never got back to the plate"
-    game.hold(0)
-    game.skip(30)
-    assert not line(game), "PRESS ESC TO END wasn't taken away at the plate"
-    game.hold(1, True)
-    for _ in game.frames(200):
-        if not game.get("timerOn"):
-            break
-    game.hold(0)
-    game.skip(100)
-    assert not game.get("timerOn") and not line(game), "PRESS ESC TO END came back"
-    game.screen(KEY_ESC)
+    game.skip(10)
+    assert game.move in ("stop", "cheer"), "no cheer at the exit in practice"
+    game.screen()
     best = game.m.main[labels["bestLo"] + level] + 256 * game.m.main[labels["bestHi"] + level]
     assert best < 2999, "practice didn't make a best time"
-    assert game.m.pixels(1) == room_screen(course_rooms["standard"], "standard", 0, best), "Esc in practice"
+    assert game.m.pixels(1) == room_screen(course_rooms["standard"], "standard", 0, best, standard_best), \
+        "back from practice"
     game.m.button1 = 1                  # button 1: back, like Esc
     game.screen()
     game.m.button1 = 0
@@ -2497,7 +2528,7 @@ def test_menu(program, labels, png):
         assert "at bf00" in str(error), error
     else:
         raise AssertionError("QUIT didn't quit")
-    print("menu: the room selection through the courses, practice and its line, the test course, the controls, QUIT")
+    print("menu: the room selection through the courses, practice back to it after the cheer, the test course, the controls, QUIT")
 
 
 def test_save(program, labels):

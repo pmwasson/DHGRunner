@@ -45,7 +45,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 - `src/menu.asm` is the screens that don't move: the menu, the room selection (thumbnails), a course's results, the controls.
 - `src/play.asm` is playing a course or practicing a room, and the times (see Menus and courses).
 - `src/save.asm` is the best times on disk (see Best times).
-- `src/line.asm` is the bottom line of text: the title's PRESS line, a course room's name, PRESS ESC TO END.
+- `src/line.asm` is the bottom line of text: the title's PRESS line, a course room's number and name, a room's text.
 - `src/font.asm` is the font for titles, menus and the controls screen (see Font). Its glyphs are in `tools/font.py`, which writes
   `build/fontData.asm` (`--asm`) and pictures (`--png`, `--styles`).
 - `src/room.asm` is rooms: unpacking one (`loadRoom`), drawing it, landing, edges and collisions.
@@ -516,7 +516,8 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   joystick, which repeats while held), and button 0, Return or Space to choose. A button held as a screen starts must be
   let go first (`freshButtons` takes their state then), but one pressed while it draws counts. The joystick is read by timing both paddles together
   (`readStick`), as the ROM's PREAD can only do one.
-- **The menu:** **D.H.G.RUNNER** at normal size at the top (the user's choice, no space), then TUTORIAL (where the cursor starts), STANDARD, EXPERT,
+- **The menu:** **D.H.G.RUNNER** at normal size at the top (the user's choice, no space), a line right across the
+  screen halfway between it and the items (`MENU_LINE`: row 35, or 23 with TEST; the user's choice over an underline), then TUTORIAL (where the cursor starts), STANDARD, EXPERT,
   PRACTICE, CONTROLS, QUIT (back to ProDOS at once, the user's idea), and TEST in a development build (the default;
   `-D RELEASE` leaves out the test course). The items end on the bottom row, so with TEST they start a row higher. Thin dotted
   for what can't be chosen (a course without rooms, so far expert); the cursor skips those. A `>` cursor.
@@ -529,14 +530,18 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   Times are kept in game frames (1/30 s) and shown in hundredths (the user's choice) through a 30-byte table
   (`hundredths`: 00, 03, 07, 10 ... 97), so they're exact to the frame. A room's time is the
   timer's run only, from the last press of the plate to the exit (the user's rule), so retries don't count.
-- **Practice** (from the room selection) stays in the room after the exit. The first time, **PRESS ESC TO END** types out on
-  the bottom line; stepping on the plate again takes it away, and it doesn't come back until the room is chosen again.
-- **The room selection:** `<COURSE>` at the top, the chosen room's best time at the top right (`*15.13`: BEST 15.13 ran into
-  the course's name), its number and
-  name at the bottom, and a 4 x 3 grid of thumbnails: each room at **1/5 size** (112 x 38, so a frame fits round it in its
-  140 x 48 tile), drawn from `loadRoom`'s arrays with thin lines (floors, boxes and walls, ropes, bars, the exit). The
-  frame is drawn with EOR (`xorPixel`), so drawing it again takes it away. Left and right go past the ends into the next
-  course with rooms (tutorial, standard, expert, then test in a development build).
+- **Practice** (from the room selection) is like a course room, but after the cheer (and `NEXT_DELAY`, or at once on a
+  button or Space) it goes back to the room selection with the same room chosen (the user's choice: picking it again is
+  quick, so it replaced staying in the room with PRESS ESC TO END).
+- **The room selection** (the user's design, replacing a 4 x 3 grid that had no room for the course's best): the course's
+  name at the top, with ^ and the down arrow in the corners when there's another course, and **BEST** and its best total
+  under it (thin pen); a page of **3 thumbnails** across the middle, with `<` and `>` at the sides when there are rooms
+  that way; the chosen room's number and name, and **BEST** and its best time (thin), at the bottom. Labeled with the word,
+  so `*` is only on the results (a new best). Each thumbnail is the room at **1/4 size** (140 x 48), drawn from
+  `loadRoom`'s arrays with thin lines (floors, boxes and walls, ropes, bars, the exit), in a 152 x 56 tile whose edge is
+  the frame round the chosen one, drawn with EOR (`xorPixel`), so drawing it again takes it away. Left and right go from
+  room to room, turning the page past either end of it, and stop at the course's first and last; up and down change
+  course (tutorial, standard, expert, then test in a development build), at its first room.
 - **Best times** (each room's, and each course's total): a course run, practice and the test room all count. Saved on disk
   (see Best times).
 
@@ -577,8 +582,7 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   have a way to get stuck** (the user's rule), so the text never mentions Space. A miss lands lower, with a way back up
   (LACHE and ROLL climb their wall back to the plate: the test checks).
 - **Text instead of the name** (the user's choice): a room's `"text"` is one or two lines of at most 20 characters,
-  typed out on the bottom lines in place of "4 VAULT", in a course and in practice (where PRESS ESC TO END later
-  replaces it). With two lines the room keeps nothing below row 144 (`text_row`; the exporter and editor check, and the
+  typed out on the bottom lines in place of "4 VAULT", in a course and in practice. With two lines the room keeps nothing below row 144 (`text_row`; the exporter and editor check, and the
   editor shades the strip and shows the text). `roomTextLo/Hi` point at it; `startLines` (`line.asm`) types it,
   `clearTop` clears from a row of cells higher once a room has shown two lines.
 - **JUMP UP** (the user's design): three narrow floors (3 columns, the exit's width; the top one 5, so the door has

@@ -38,20 +38,26 @@ REPEAT_NEXT     = 8             ; and between repeats
 ; The menu
 MENU_COL        = 6             ; cells
 MENU_ROW        = 8-MENU_ITEMS  ; the items end on the bottom row
+MENU_LINE       = (23+MENU_ROW*24)/2    ; the line across, halfway from the
+                                ; title's last row (19) to the items' first
 CURSOR_COL      = 4
 ACTION_PRACTICE = $80           ; menuAction: these, or a course
 ACTION_CONTROLS = $81
 ACTION_QUIT     = $82
 
-; The room selection: a 4 x 3 grid of tiles 140 x 48 below the top row of
-; cells, each with a thumbnail at 1/5 size (112 x 38 at most) in the middle
-TILE_TOP        = 24
-THUMB_X         = 14            ; from the tile's top left
-THUMB_Y         = 5
-FRAME_X         = 4             ; the frame round the chosen room
-FRAME_Y         = 1
-FRAME_W         = 132
-FRAME_H         = 46
+; The room selection: a page of 3 tiles across, each a thumbnail at 1/4 size
+; (140 x 48 at most) inside where the frame round the chosen room goes
+PAGE_ROOMS      = 3
+TILE_TOP        = 68            ; (rows 2 to 5 of cells)
+TILE_STEP       = 161           ; tiles across
+TILE_LEFT       = 43
+THUMB_X         = 6             ; from the tile's top left
+THUMB_Y         = 4
+FRAME_W         = 152           ; the frame: the tile's edge
+FRAME_H         = 56
+TILE_CELL_ROW   = 2             ; the rows of cells the tiles are in
+TILE_CELL_ROWS  = 4
+PAGE_ARROW_ROW  = 3             ; < and > for more rooms that way
 
 .segment "CODE"
 
@@ -63,6 +69,7 @@ FRAME_H         = 46
     txs
     jsr     screenStart
     DrawText nameText, 4, 0, 0
+    jsr     menuLine
     ldx     #0
 itemLoop:
     stx     menuItem
@@ -264,12 +271,34 @@ practiceCourses:
 .endif
 PRACTICE_COURSES = * - practiceCourses
 
+; A line right across the screen under the title (the user's choice)
+.proc   menuLine
+    ldy     #MENU_LINE
+    lda     rowLo,y
+    sta     screenPtr
+    lda     rowHi,y
+    clc
+    adc     drawPage
+    sta     screenPtr+1
+    ldy     #39
+    lda     #$7f                ; 7 pixels a byte, in both banks
+:
+    sta     (screenPtr),y
+    sta     RAMWRTON
+    sta     (screenPtr),y
+    sta     RAMWRTOFF
+    dey
+    bpl     :-
+    rts
+.endproc
+
 ;-----------------------------------------------------------------------------
 ; roomScreen
 ;
-; Practice: every room of a course as a thumbnail, the chosen one framed, its
-; number and name at the bottom and its best time at the top right (*15.13). Left and
-; right go on into the courses before and after
+; Practice: a course's name and best total at the top, a page of 3 of its rooms
+; as thumbnails, the chosen one framed, and its number, name and best time at
+; the bottom. Left and right go from room to room (and page to page), up and
+; down from course to course. < > ^ and the down arrow show where there's more
 ;-----------------------------------------------------------------------------
 .proc   roomScreen
     ldx     #$ff
@@ -287,24 +316,7 @@ drawAll:
 cleared:
     ldx     selCourse
     lda     practiceCourses,x
-    pha
     jsr     loadCourseList
-    lda     #0                  ; the top: <COURSE>
-    sta     bufPos
-    lda     #'<'
-    jsr     putChar
-    pla
-    tax
-    jsr     putCourseName
-    lda     #'>'
-    jsr     putChar
-    lda     #0
-    sta     textCol
-    sta     textRow
-    sta     textStyle
-    lda     #<textBuffer
-    ldx     #>textBuffer
-    jsr     drawText
     lda     selRoom             ; (it may have been in a longer course)
     cmp     courseCount
     bcc     :+
@@ -312,20 +324,15 @@ cleared:
     dex
     stx     selRoom
 :
+    jsr     drawCourse
+    jmp     drawPage
+
+newPage:
+    jsr     clearTiles
+drawPage:
+    jsr     drawTiles
     jsr     drawFrame
     jsr     drawInfo
-
-    lda     #0                  ; the thumbnails
-    sta     thumbTile
-thumbLoop:
-    ldx     thumbTile
-    lda     courseRooms,x
-    jsr     loadRoom
-    jsr     drawThumb
-    inc     thumbTile
-    lda     thumbTile
-    cmp     courseCount
-    bcc     thumbLoop
 
 loop:
     jsr     waitVBL
@@ -347,46 +354,40 @@ loop:
 
 left:
     dex
-    bpl     moveTo
-    lda     selCourse           ; into the course before, at its last room
-    sta     oldCourse
-    jsr     courseBefore
-    ldx     #$ff
-    bne     newCourse           ; always
+    bmi     loop                ; the first room
+    cpx     pageFirst
+    bcs     moveTo
+    bcc     turnPage            ; always: the page before
 right:
     inx
     cpx     courseCount
-    bcc     moveTo
-    lda     selCourse           ; into the course after, at its first room
-    sta     oldCourse
-    jsr     courseAfter
-    ldx     #0
-newCourse:
-    lda     selCourse
-    cmp     oldCourse
-    beq     :+
-    stx     selRoom             ; ($FF: drawAll makes it the last)
-    jmp     drawAll
-:
-    txa                         ; the only course: round to the other end
-    bpl     moveTo
-    ldx     courseCount
-    dex
-    jmp     moveTo
-up:
+    bcs     loop                ; the last room
     txa
     sec
-    sbc     #4
-    bcc     loop
-    tax
-    bcs     moveTo              ; always
+    sbc     pageFirst
+    cmp     #PAGE_ROOMS
+    bcc     moveTo
+turnPage:
+    stx     selRoom
+    jsr     click
+    jmp     newPage
+up:
+    lda     selCourse
+    sta     oldCourse
+    jsr     courseBefore
+    jmp     :+
 down:
-    txa
-    clc
-    adc     #4
-    cmp     courseCount
-    bcs     loop
-    tax
+    lda     selCourse
+    sta     oldCourse
+    jsr     courseAfter
+:
+    lda     selCourse
+    cmp     oldCourse
+    beq     loop                ; the only course
+    lda     #0
+    sta     selRoom
+    jsr     click
+    jmp     drawAll
 moveTo:
     txa
     pha
@@ -394,9 +395,8 @@ moveTo:
     pla
     sta     selRoom
     jsr     drawFrame
+    jsr     click
     jsr     drawInfo
-    ldx     #SND_STEP
-    jsr     playSound
     jmp     loop
 
 select:
@@ -405,6 +405,10 @@ select:
     ldx     selRoom
     lda     courseRooms,x
     jmp     startPractice
+
+click:
+    ldx     #SND_STEP
+    jmp     playSound           ; tail call
 .endproc
 
 ; selCourse = the next or previous course with rooms (practice is only offered
@@ -440,14 +444,174 @@ select:
     rts
 .endproc
 
-; The chosen room's number and name at the bottom, and its best time at the
-; top right
+; The top: the course's name in the middle, ^ and the down arrow in the
+; corners if there's another course, and its best total below (thin)
+.proc   drawCourse
+    lda     #0
+    sta     bufPos
+    ldx     selCourse
+    lda     practiceCourses,x
+    tax
+    jsr     putCourseName
+    jsr     centerText
+    lda     #0
+    sta     textRow
+    jsr     drawBuffer
+
+    lda     selCourse           ; another course to go to?
+    pha
+    jsr     courseAfter
+    pla
+    cmp     selCourse
+    sta     selCourse
+    beq     :+
+    lda     #0
+    ldx     #'^'
+    jsr     drawSign
+    lda     #LINE_MAX-1
+    ldx     #'_'
+    jsr     drawSign
+:
+    ldx     selCourse           ; the best total
+    ldy     practiceCourses,x
+    lda     courseBestLo,y
+    sta     num
+    and     courseBestHi,y
+    cmp     #$ff
+    beq     done                ; none yet
+    lda     courseBestHi,y
+    sta     num+1
+    jsr     putBest
+    jsr     putClock
+    lda     #1
+    jmp     drawThin            ; tail call
+done:
+    rts
+.endproc
+
+; Draw character X in cell A of the top row
+.proc   drawSign
+    ldy     #0
+    sty     textRow             ; (and on into drawSignAt)
+.endproc
+
+; Draw character X in cell A of row textRow
+.proc   drawSignAt
+    sta     textCol
+    lda     #0
+    sta     textStyle
+    txa
+    jmp     drawChar            ; tail call
+.endproc
+
+; textBuffer = "BEST "
+.proc   putBest
+    lda     #0
+    sta     bufPos
+    ldx     #0
+:
+    lda     bestText,x
+    beq     :+
+    jsr     putChar
+    inx
+    bne     :-                  ; always
+:
+    rts
+bestText:
+    .byte   "BEST ",0
+.endproc
+
+; textBuffer in the middle of row A, thin
+.proc   drawThin
+    sta     textRow
+    jsr     centerText
+    lda     #FONT_THIN
+    sta     textStyle
+    lda     #<textBuffer
+    ldx     #>textBuffer
+    jmp     drawText            ; tail call
+.endproc
+
+; Clear the rows of cells the tiles and the page's arrows are in
+.proc   clearTiles
+    lda     #TILE_CELL_ROW
+:
+    sta     textRow
+    lda     #0
+    sta     textCol
+    sta     textStyle
+    lda     #LINE_MAX
+    jsr     clearText
+    lda     textRow
+    clc
+    adc     #1
+    cmp     #TILE_CELL_ROW+TILE_CELL_ROWS
+    bcc     :-
+    rts
+.endproc
+
+; The page selRoom is on: pageFirst, its thumbnails, and < and > if there are
+; rooms before or after it
+.proc   drawTiles
+    lda     selRoom             ; pageFirst = selRoom less selRoom mod 3
+:
+    cmp     #PAGE_ROOMS
+    bcc     :+
+    sbc     #PAGE_ROOMS
+    bcs     :-                  ; always
+:
+    eor     #$ff                ; selRoom - A
+    sec
+    adc     selRoom
+    sta     pageFirst
+    lda     #0
+    sta     thumbTile
+thumbLoop:
+    lda     thumbTile
+    clc
+    adc     pageFirst
+    cmp     courseCount
+    bcs     thumbsDone
+    tax
+    lda     courseRooms,x
+    jsr     loadRoom
+    jsr     drawThumb
+    inc     thumbTile
+    lda     thumbTile
+    cmp     #PAGE_ROOMS
+    bcc     thumbLoop
+thumbsDone:
+    lda     #PAGE_ARROW_ROW
+    sta     textRow
+    lda     pageFirst           ; rooms before
+    beq     :+
+    lda     #0
+    ldx     #'<'
+    jsr     drawSignAt
+:
+    lda     pageFirst           ; and after
+    clc
+    adc     #PAGE_ROOMS
+    cmp     courseCount
+    bcs     :+
+    lda     #LINE_MAX-1
+    ldx     #'>'
+    jmp     drawSignAt          ; tail call
+:
+    rts
+.endproc
+
+; The chosen room's number and name at the bottom, and its best time below
+; (thin)
 .proc   drawInfo
     lda     #0
     sta     textCol
     sta     textStyle
-    lda     #LINE_CELL_ROW
+    lda     #LINE_CELL_ROW-1
     sta     textRow
+    lda     #LINE_MAX
+    jsr     clearText
+    inc     textRow
     lda     #LINE_MAX
     jsr     clearText
     lda     #0
@@ -464,17 +628,12 @@ select:
     lda     courseRooms,x
     tax
     jsr     putRoomName
-    lda     #<textBuffer
-    ldx     #>textBuffer
-    jsr     drawText
-
-    lda     #10                 ; the best time
-    sta     textCol
-    lda     #0
+    jsr     centerText
+    lda     #LINE_CELL_ROW-1
     sta     textRow
-    lda     #10
-    jsr     clearText
-    ldx     selRoom
+    jsr     drawBuffer
+
+    ldx     selRoom             ; the best time
     ldy     courseRooms,x
     lda     bestLo,y
     sta     num
@@ -483,28 +642,12 @@ select:
     beq     done                ; none yet
     lda     bestHi,y
     sta     num+1
-    lda     #0
-    sta     bufPos
-    ldx     #0
-:
-    lda     bestText,x
-    beq     :+
-    jsr     putChar
-    inx
-    bne     :-                  ; always
-:
+    jsr     putBest
     jsr     putTime
-    lda     #LINE_MAX
-    sec
-    sbc     bufPos
-    sta     textCol
-    lda     #<textBuffer
-    ldx     #>textBuffer
-    jmp     drawText            ; tail call
+    lda     #LINE_CELL_ROW
+    jmp     drawThin            ; tail call
 done:
     rts
-bestText:
-    .byte   "*",0                       ; as on the results: a best time
 .endproc
 
 ; X = course: its name onto textBuffer
@@ -527,7 +670,7 @@ bestText:
 ;-----------------------------------------------------------------------------
 ; drawThumb
 ;
-; The room just loaded (loadRoom), at 1/5 size in tile thumbTile: floors,
+; The room just loaded (loadRoom), at 1/4 size in tile thumbTile: floors,
 ; boxes and walls, ropes, bars and the exit. Lines with the font's thin pen
 ;-----------------------------------------------------------------------------
 .proc   drawThumb
@@ -567,10 +710,10 @@ floorLoop:
 wide:
     jsr     across              ; a box or wall: the top and both sides
     ldy     tFirst
-    lda     colFifth,y
+    lda     colQuarter,y
     jsr     downFromTop
     ldy     tLast
-    lda     colFifth+1,y
+    lda     colQuarter+1,y
     sec
     sbc     #1
     jsr     downFromTop
@@ -631,10 +774,10 @@ barsDone:
     sta     tLast
     jsr     across
     ldy     tFirst
-    lda     colFifth,y
+    lda     colQuarter,y
     jsr     downFromTop
     ldy     tLast
-    lda     colFifth+1,y
+    lda     colQuarter+1,y
     sec
     sbc     #1
     jmp     downFromTop         ; tail call
@@ -644,17 +787,18 @@ done:
 ; A line across row tRow from column tFirst to tLast
 across:
     ldy     tFirst
-    lda     colFifth,y
+    lda     colQuarter,y
     sta     tempZP
     ldy     tLast
-    lda     colFifth+1,y
+    lda     colQuarter+1,y
     sec
     sbc     tempZP
     sta     segLen
     lda     tempZP
     jsr     thumbX
-    ldy     tRow
-    lda     rowFifth,y
+    lda     tRow
+    lsr
+    lsr
     clc
     adc     originY
     sta     segY
@@ -663,14 +807,16 @@ across:
 ; A line down from row tRow to tBase at A pixels across the thumbnail
 downFromTop:
     jsr     thumbX
-    ldy     tRow
-    lda     rowFifth,y
+    lda     tRow
+    lsr
+    lsr
     sta     tempZP
     clc
     adc     originY
     sta     segY
-    ldy     tBase
-    lda     rowFifth,y
+    lda     tBase
+    lsr
+    lsr
     sec
     sbc     tempZP
     clc
@@ -691,61 +837,55 @@ thumbX:
 ; A = the middle of column A (in tFirst for a thin wall), across the thumbnail
 colMiddle:
     tay
-    lda     colFifth,y
+    lda     colQuarter,y
     clc
-    adc     colFifth+1,y
+    adc     colQuarter+1,y
     lsr
     rts
 .endproc
 
-; Column x 7 / 5 and row / 5
-colFifth:
+; Column x 7 / 4 (rows are just shifted)
+colQuarter:
     .repeat 81, I
-    .byte   I*7/5
-    .endrepeat
-rowFifth:
-    .repeat 192, I
-    .byte   I/5
+    .byte   I*7/4
     .endrepeat
 
-; tileX, tileY = the top left of tile A
+; tileX, tileY = the top left of tile A of the page
 .proc   tileOrigin
-    pha
-    and     #3
     tax
     lda     tileXLo,x
     sta     tileX
     lda     tileXHi,x
     sta     tileX+1
-    pla
-    lsr
-    lsr
-    tax
-    lda     tileYs,x
+    lda     #TILE_TOP
     sta     tileY
     rts
 tileXLo:
-    .byte   <0, <140, <280, <420
+    .repeat ::PAGE_ROOMS, I
+    .byte   <(TILE_LEFT + I*TILE_STEP)
+    .endrepeat
 tileXHi:
-    .byte   >0, >140, >280, >420
-tileYs:
-    .byte   TILE_TOP, TILE_TOP+48, TILE_TOP+96
+    .repeat ::PAGE_ROOMS, I
+    .byte   >(TILE_LEFT + I*TILE_STEP)
+    .endrepeat
 .endproc
 
-; The frame round tile selRoom, drawn with EOR, so drawing it again takes it
+; The frame round selRoom's tile, drawn with EOR, so drawing it again takes it
 ; away
 .proc   drawFrame
     lda     #$80
     sta     segXor
     lda     selRoom
+    sec
+    sbc     pageFirst
     jsr     tileOrigin
-    lda     #FRAME_Y            ; top
+    lda     #0                  ; top
     jsr     frameLine
-    lda     #FRAME_Y+FRAME_H-1  ; bottom
+    lda     #FRAME_H-1          ; bottom
     jsr     frameLine
-    lda     #FRAME_X            ; left
+    lda     #0                  ; left
     jsr     frameSide
-    lda     #FRAME_X+FRAME_W-1  ; right
+    lda     #FRAME_W-1          ; right
     jsr     frameSide
     lda     #0
     sta     segXor
@@ -755,7 +895,7 @@ frameLine:
     clc
     adc     tileY
     sta     segY
-    lda     #FRAME_X
+    lda     #0
     jsr     frameX
     lda     #FRAME_W
     sta     segLen
@@ -764,7 +904,7 @@ frameSide:
     jsr     frameX
     lda     tileY
     clc
-    adc     #FRAME_Y+1          ; (the corners are the top's and bottom's)
+    adc     #1                  ; (the corners are the top's and bottom's)
     sta     segY
     lda     #FRAME_H-2
     sta     segLen
@@ -1247,6 +1387,7 @@ menuItem:       .byte   0
 itemX:          .byte   0
 selCourse:      .byte   1               ; room selection: practiceCourses index
 selRoom:        .byte   0               ; and the room in it
+pageFirst:      .byte   0               ; the first room on its page
 oldCourse:      .byte   0
 thumbTile:      .byte   0
 thumbIndex:     .byte   0

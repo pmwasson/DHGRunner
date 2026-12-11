@@ -21,7 +21,7 @@ A room is a header, then its elements, then 0:
 
 In tutorial, standard and expert rooms (and the title), nothing goes below row
 LINE_ROW, so the bottom row of font cells is free for a line of text (the
-room's name in a course, PRESS ESC TO END in practice). roomNameLo/Hi point at
+room's number and name in a course). roomNameLo/Hi point at
 each room's name.
 
 A room can have its own text ("text": one or two lines of at most 20

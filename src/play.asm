@@ -7,8 +7,8 @@
 ; number and name on the bottom line. At the exit: the jingle and the cheer,
 ; then after NEXT_DELAY the next room (a button, Space or Return goes on at
 ; once). After the last, the results (menu.asm). Practice (from the room
-; selection) stays in the room after the exit, with PRESS ESC TO END on the
-; bottom line the first time, taken away when he steps on the plate again.
+; selection) is the same, but goes back to the room selection, so the same
+; room is a press away.
 ;
 ; A room's time is the timer's run (from the plate to the exit) in game frames,
 ; shown in seconds and hundredths (hundredths: a table for the 30 frames of a
@@ -83,8 +83,6 @@ done:
     pha
     lda     #MODE_PRACTICE
     sta     playMode
-    lda     #0
-    sta     escShown
     pla
     jsr     enterRoom
     jsr     roomText            ; the room's own text (the tutorial's)
@@ -138,14 +136,11 @@ done:
 ;-----------------------------------------------------------------------------
 ; restartRoom
 ;
-; Space: back to the start of the room (the scenery stays). In a course room
-; that's finished, it goes on to the next instead
+; Space: back to the start of the room (the scenery stays). In a course or
+; practice room that's finished, it goes on instead
 ;-----------------------------------------------------------------------------
 .proc   restartRoom
-    lda     playMode
-    cmp     #MODE_COURSE
-    bne     :+
-    bit     roomDone
+    bit     roomDone            ; (only set in a course or practice)
     bpl     :+
     jmp     nextRoom
 :
@@ -156,13 +151,10 @@ done:
 ;-----------------------------------------------------------------------------
 ; courseFrame
 ;
-; Every game frame while playing: after the exit in a course, on to the next
-; room when the cheer and NEXT_DELAY are over, or a button is pressed
+; Every game frame while playing: after the exit in a course or practice, on
+; when the cheer and NEXT_DELAY are over, or a button is pressed
 ;-----------------------------------------------------------------------------
 .proc   courseFrame
-    lda     playMode
-    cmp     #MODE_COURSE
-    bne     done
     bit     roomDone
     bpl     done
     jsr     freshButton
@@ -182,25 +174,13 @@ cheering:
     rts
 .endproc
 
+; On to the course's next room, or from practice back to the room selection
 .proc   nextRoom
-    inc     courseStep
-    jmp     courseRoom
-.endproc
-
-;-----------------------------------------------------------------------------
-; plateStarted
-;
-; From updateCourse: the timer has started. In practice, the line goes
-;-----------------------------------------------------------------------------
-.proc   plateStarted
     lda     playMode
     cmp     #MODE_PRACTICE
-    bne     :+
-    bit     escShown            ; PRESS ESC TO END away (not a room's text)
-    bpl     :+
-    jmp     clearLine           ; tail call
-:
-    rts
+    jeq     roomScreen
+    inc     courseStep
+    jmp     courseRoom
 .endproc
 
 ;-----------------------------------------------------------------------------
@@ -239,8 +219,10 @@ cheering:
     ldy     #$80
 :
     lda     playMode
+    cmp     #MODE_FREE
+    beq     done
     cmp     #MODE_COURSE
-    bne     notCourse
+    bne     finished
     ldx     courseStep
     lda     num
     sta     runLo,x
@@ -248,28 +230,15 @@ cheering:
     sta     runHi,x
     tya
     sta     runRecord,x
+finished:                       ; a course or practice: on after the cheer
     lda     #$80
     sta     roomDone
     jsr     freshButtons        ; a button must be pressed afresh to go on
     lda     #NEXT_DELAY
     sta     nextWait
-    rts
-notCourse:
-    cmp     #MODE_PRACTICE
-    bne     done
-    bit     escShown            ; only the first time
-    bmi     done
-    lda     #$80
-    sta     escShown
-    lda     #<escText
-    ldx     #>escText
-    jmp     startLine           ; tail call
 done:
     rts
 .endproc
-
-escText:
-    .byte   "PRESS ESC TO END",0
 
 ;-----------------------------------------------------------------------------
 ; loadCourseList
@@ -453,9 +422,8 @@ courseNumber:   .byte   0               ; COURSE_* being played
 courseStep:     .byte   0               ; its room being played (0 = the first)
 courseRooms:    .res    MAX_COURSE_ROOMS+1      ; loadCourseList
 courseCount:    .byte   0
-roomDone:       .byte   0               ; bit 7: a course room's exit reached
+roomDone:       .byte   0               ; bit 7: the exit reached in a course or practice
 nextWait:       .byte   0               ; game frames to the next room
-escShown:       .byte   0               ; bit 7: practice has shown PRESS ESC TO END
 
 bestLo:         .res    ROOM_COUNT, $ff ; game frames ($FFFF: none)
 bestHi:         .res    ROOM_COUNT, $ff

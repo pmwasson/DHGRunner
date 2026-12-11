@@ -3,9 +3,9 @@
 ;-----------------------------------------------------------------------------
 ; The bottom line of text: the font's bottom row of cells, which game rooms
 ; leave free (nothing in them below row LINE_ROW: exportLevels.py checks). The
-; title's PRESS [ TO START, a course room's number and name, and PRESS ESC TO
-; END in practice. A room's own text (the tutorial's) can be two lines: the
-; room then leaves the row of cells above free too.
+; title's PRESS [ TO START and a course room's number and name. A room's own
+; text (the tutorial's) can be two lines: the room then leaves the row of
+; cells above free too.
 ;
 ; A line types itself out, centered, a letter every LINE_RATE game frames with
 ; a click (not for spaces). Letters are slow to draw, so each page catches up
