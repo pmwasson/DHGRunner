@@ -342,7 +342,7 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
 - **Jump releases, and its timing sets the arc** (the skill, chosen over automatic release, which played itself): a press
   at Under, Sweep or Top (`swing`; one at Catch waits for Under) lets go with `releaseUp` and `releaseForward` for that
   step, then Let go and the normal fall. Early (16 up, 56 forward, in 1/16 a game frame) is low and short, on time (40, 64)
-  goes about 96 pixels past the bar, late (56, 24) high and short. The jump sound plays. **No press: he swings back and
+  goes about 96 pixels past the bar, late (56, 24) high and short (see the table below: the two shorts differ). The jump sound plays. **No press: he swings back and
   drops** (`dropOff`), costing time (no dying, as everywhere). The bar he let go of (`lastBar`) can't be caught again
   until he lands.
 - **Chains:** after the release he's in the normal fall, so a bar on the arc is caught and swung through again, and
@@ -352,6 +352,25 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   (left dimmer), outlining the bar or floor each reaches; jump arcs show catches too. `LACHE` in `editor.html` has the
   catch, the releases' starting points and speeds; `testRunner.py reach` checks them against the poses and the game
   (the catch from a jump, each release frame by frame, the drop, down passing a bar, and a chain of two).
+- **Timing:** each swing step is one tick, 4 game frames (133 ms), and Top 2 (267 ms). So the on-time window (Sweep) is
+  4 game frames, with early (Under) before it and late (Top) after: the tightest timing in the game.
+- **Where each release lands** (measured in the game: his feet, in rows below the bar, and pixels past the bar's middle):
+
+  | Release | Lets go | Feet top out | Lands on a floor 0 / +10 / +20 / +30 / +40 / +60 rows below the bar |
+  |---|---|---|---|
+  | Early | +28, -8 | +26 (barely rises) | - / - / - / 24 / 41 / 62 |
+  | On time | +27, +16 | +16 | - / - / 80 / 100 / 112 / 132 |
+  | Late | +18, +36 | -5 (above the bar) | 66 / 74 / 78 / 82 / 86 / 92 |
+
+  Early is low and short: it never rises and lands close. Late goes high and drops nearly straight down, so it lands
+  further than early, about where on time does on a floor 20 rows down, and it's the only one that reaches a floor at
+  the bar's height or above. A standing jump catches a bar from a floor 41 rows below it.
+- **Level design (the user's plan):** standard rooms don't need the on-time release. A bar there is laid out so a miss
+  still gets somewhere (a floor wide enough for early, on time and late, or one each can reach), and on time is only
+  faster. Expert needs the timing: landings only the on-time release reaches (far), or only the late one (high), and
+  chains. A floor 1 to 3 rows above the bar is late only (his feet top out 4.8 rows above it, so 4 misses): he lands about
+  60 to 64 pixels past the bar's middle, so its near end must be at most 9 columns past the bar's. The tutorial's LACHE room stays as it is (a miss has a way back up). If it's still too tight, Sweep could be
+  held 2 ticks (doubling the window, but slowing the swing).
 - **Not yet:** a room with bars (the test room has none, so the other tests are unchanged).
 - **Tutorial:** the LACHE room (see Tutorial).
 
@@ -521,8 +540,9 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   replaces it). With two lines the room keeps nothing below row 144 (`text_row`; the exporter and editor check, and the
   editor shades the strip and shows the text). `roomTextLo/Hi` point at it; `startLines` (`line.asm`) types it,
   `clearTop` clears from a row of cells higher once a room has shown two lines.
-- **JUMP UP** (the user's design): three narrow floors (3 columns, the exit's width) stacked straight up, 16 rows apart
-  (the most a jump reaches), with the exit on the top one, so running carries him too far: stop underneath and jump
+- **JUMP UP** (the user's design): three narrow floors (3 columns, the exit's width; the top one 5, so the door has
+  a column of floor on each side) stacked straight up, 16 rows apart (the most a jump reaches), with the exit on the
+  top one, so running carries him too far: stop underneath and jump
   straight up. A running jump lands on the first only from 2 of its take-off points, and on the narrow floors any
   jump is a standing jump.
 - The font has a **comma** for it (the user's idea).

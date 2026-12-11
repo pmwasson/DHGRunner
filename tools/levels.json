@@ -60,7 +60,7 @@
    "plate": [144, 12],
    "exit": [96, 38],
    "time": 30,
-   "floors": [[144, 0, 79], [128, 38, 40], [112, 38, 40], [96, 38, 40]]
+   "floors": [[144, 0, 79], [128, 38, 40], [112, 38, 40], [96, 37, 41]]
   },
   {
    "name": "VAULT",
@@ -76,7 +76,7 @@
   {
    "name": "MANTLE",
    "course": "tutorial",
-   "text": ["FACE A LOW WALL,", "THEN PRESS ^"],
+   "text": ["RUN TO A LOW WALL", "AND PRESS ^"],
    "start": [35, 144, 1],
    "plate": [144, 12],
    "exit": [104, 70],
