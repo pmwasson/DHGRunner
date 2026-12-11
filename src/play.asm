@@ -54,24 +54,36 @@ MAX_COURSE_ROOMS = 12           ; exportLevels.py checks
     bne     done
     lda     roomFlags           ; or on the bottom line, its number and name
     bpl     done
-    lda     #0
-    sta     bufPos
-    lda     courseStep
-    clc
-    adc     #1
-    sta     num
-    lda     #0
-    sta     num+1
-    jsr     putNumber
-    lda     #' '
-    jsr     putChar
-    ldx     roomIndex
-    jsr     putRoomName
+    ldx     courseStep
+    lda     roomIndex
+    jsr     putNumberName
     lda     #<textBuffer
     ldx     #>textBuffer
     jsr     startLine
 done:
     jmp     restartLoop
+.endproc
+
+;-----------------------------------------------------------------------------
+; putNumberName
+;
+; textBuffer = room number X + 1 of a course and room A's name ("3: BOXES")
+;-----------------------------------------------------------------------------
+.proc   putNumberName
+    pha
+    inx
+    stx     num
+    lda     #0
+    sta     num+1
+    sta     bufPos
+    jsr     putNumber
+    lda     #':'
+    jsr     putChar
+    lda     #' '
+    jsr     putChar
+    pla
+    tax
+    jmp     putRoomName         ; tail call
 .endproc
 
 ;-----------------------------------------------------------------------------

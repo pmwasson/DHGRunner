@@ -139,7 +139,7 @@ const JUMP_ROWS = (() => { let v = -PHYS.jumpSpeed, y = 0, top = 0; while (v < 0
 
 // Game rooms leave the font's bottom row of cells free for a line of text
 // (exportLevels.py: LINE_ROW, lowest_row, needs_line, TOP_ROW, highest_row, text_row, FONT_CHARS)
-const LINE_ROW = 168, MAX_NAME = 17, MAX_COURSE_ROOMS = 12, MAX_TIME = 99, TOP_ROW = 6, LINE_MAX = 20;
+const LINE_ROW = 168, MAX_NAME = 16, MAX_COURSE_ROOMS = 12, MAX_TIME = 99, TOP_ROW = 6, LINE_MAX = 20;
 const FONT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:!?^_<>[]*";
 const textRow = r => LINE_ROW - 24 * Math.max(0, (r.text || []).length - 1);
 function highestRow(r) {

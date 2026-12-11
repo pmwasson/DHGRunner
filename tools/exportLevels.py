@@ -66,7 +66,7 @@ RESERVED = {"BAR", "BOX", "FLOOR", "ROPE", "WALL", "HEADER_SIZE", "RAM", "RAM_EN
 LINE_MAX = 20           # line.asm: cells across
 FONT_CHARS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .,:!?^_<>[]*")
 MAX_COURSE_ROOMS = 12   # the room selection and results screens show 12
-MAX_NAME = 17           # a course shows "12 NAME" on the bottom line (20 cells)
+MAX_NAME = 16           # a course shows "12: NAME" on the bottom line (20 cells)
 MAX_TIME = 99           # seconds: the results show "12 99.97*" in 10 cells
 COURSES = ("test", "tutorial", "standard", "expert")    # in levels.json order. test is
                                                         # for development, not the game

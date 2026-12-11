@@ -2245,6 +2245,7 @@ def seconds(t):
 
 
 PAGE_ROOMS, TILE_LEFT, TILE_STEP, TILE_TOP = 3, 43, 161, 68       # menu.asm
+ROOMS_LINES = (55, 136)                         # the lines across the room selection
 
 
 def thumb_pixels(room, tile):
@@ -2314,7 +2315,8 @@ def room_screen(rooms, course, chosen, best=None, course_best=None, others=True)
         out |= font.draw("<", 0, 3)
     if page + PAGE_ROOMS < len(rooms):
         out |= font.draw(">", 19, 3)
-    out |= centered(f"{chosen + 1} {rooms[chosen]['name']}", 6)
+    out |= centered(f"{chosen + 1}: {rooms[chosen]['name']}", 6)
+    out |= {(x, y) for x in range(560) for y in ROOMS_LINES}
     if best is not None:
         out |= centered(f"BEST {seconds(best)}", 7, True)
     return out
@@ -2339,7 +2341,7 @@ def test_menu(program, labels, png):
     level = names.index("LEVEL 1")
     room = copy.deepcopy(ROOMS[level])
     room["exit"] = [room["start"][1], 20]        # on the bottom floor, past the plate
-    room_name = f"1 {room['name']}"
+    room_name = f"1: {room['name']}"
     line = lambda game: {p for p in game.m.pixels(1 + game.m.page2) if p[1] >= LINE_TOP}
 
     # The standard course cut down to LEVEL 1 alone, however many rooms it has
@@ -2362,7 +2364,7 @@ def test_menu(program, labels, png):
         game.leave_screen(KEY_RETURN)
         assert game.get("roomIndex") == level and game.get("playMode") == 1, "STANDARD didn't start the course"
         game.skip(len(room_name) * 4 + 12)
-        assert line(game) == font.draw(room_name, (20 - len(room_name)) // 2, 7), "the room's name isn't on the bottom line"
+        assert line(game) == font.draw(room_name, (20 - len(room_name)) // 2, 7), "the room's number and name aren't on the bottom line"
         game.hold(1, True)
         frames = 0
         for _ in game.frames(200):

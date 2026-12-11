@@ -521,7 +521,7 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   PRACTICE, CONTROLS, QUIT (back to ProDOS at once, the user's idea), and TEST in a development build (the default;
   `-D RELEASE` leaves out the test course). The items end on the bottom row, so with TEST they start a row higher. Thin dotted
   for what can't be chosen (a course without rooms, so far expert); the cursor skips those. A `>` cursor.
-- **A course** plays its rooms in order (at most 12). Each starts with **its number and name typed on the bottom line**. At
+- **A course** plays its rooms in order (at most 12). Each starts with **its number and name typed on the bottom line**, centered ("3: BOXES", the user's choice). At
   the exit: the jingle and the cheer, then `NEXT_DELAY` (1 s) after the cheer, the next room; **a button press, Space or
   Return goes on at once** (the user's idea). Time running out is as everywhere (Space or the plate to start over).
 - **The results** after the last room: each room's time in seconds and hundredths, always 2 cells of seconds so they line
@@ -536,7 +536,9 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 - **The room selection** (the user's design, replacing a 4 x 3 grid that had no room for the course's best): the course's
   name at the top, with ^ and the down arrow in the corners when there's another course, and **BEST** and its best total
   under it (thin pen); a page of **3 thumbnails** across the middle, with `<` and `>` at the sides when there are rooms
-  that way; the chosen room's number and name, and **BEST** and its best time (thin), at the bottom. Labeled with the word,
+  that way; the chosen room's number and name as in a course (`putNumberName`: "5: MANTLE"), and **BEST** and its best
+  time (thin), at the bottom. Two lines right across, as on the menu, make three bands: the course, its rooms, the
+  chosen room (rows 55 and 136, 13 rows from the frame, the same with or without a best time). Labeled with the word,
   so `*` is only on the results (a new best). Each thumbnail is the room at **1/4 size** (140 x 48), drawn from
   `loadRoom`'s arrays with thin lines (floors, boxes and walls, ropes, bars, the exit), in a 152 x 56 tile whose edge is
   the frame round the chosen one, drawn with EOR (`xorPixel`), so drawing it again takes it away. Left and right go from
@@ -567,7 +569,7 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   line types itself out, centered, a letter every 4 game frames with a click. Letters are slow, so each page catches up one
   a game frame (`DIRTY_LINE`), which makes those game frames slow. He never gets down there, so letters are only on the
   pages: `setUpScene` draws them again (`newPages`), and `DIRTY_CLEAR` clears the rows from 170 down.
-- Room names are at most 17 characters ("12 " and the name fill the line) and game rooms' times at most 99 s (so a results
+- Room names are at most 16 characters ("12: " and the name fill the line) and game rooms' times at most 99 s (so a results
   line, "12 99.97*", fits in its 10 cells).
 
 ## Tutorial (built: a first draft, for the user to refine in the editor)
@@ -637,7 +639,7 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
   writes each room compact: a 14-byte header (start x 12.4, row, facing; plate; exit; time in game frames; bar speed;
   flags, bit 7 = the bottom line is free), then 3 to 5 bytes an element (boxes, floors, walls, ropes, bars in that order),
   then 0. The test room is 79 bytes. Game rooms (tutorial, standard, expert, and the title) also keep nothing below row 168,
-  names of at most 17 characters, and times of at most 99 s; a course has at most 12 rooms. `roomNameLo/Hi` and
+  names of at most 16 characters, and times of at most 99 s; a course has at most 12 rooms. `roomNameLo/Hi` and
   `courseNameLo/Hi` point at the names.
   `loadRoom` unpacks one into main $0800 up: **parallel arrays** for floors, boxes and walls (`floorRow`, `floorTopLo`,
   ... indexed by X, stepped with `inx`, ending with a row of 0; this lifted the old 18-entry limit), and rope records.

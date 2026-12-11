@@ -58,6 +58,8 @@ FRAME_H         = 56
 TILE_CELL_ROW   = 2             ; the rows of cells the tiles are in
 TILE_CELL_ROWS  = 4
 PAGE_ARROW_ROW  = 3             ; < and > for more rooms that way
+ROOMS_LINE_TOP  = 55            ; the lines across, between the course, its
+ROOMS_LINE_BOTTOM = 136         ; rooms and the chosen room (13 rows from the frame)
 
 .segment "CODE"
 
@@ -273,7 +275,13 @@ PRACTICE_COURSES = * - practiceCourses
 
 ; A line right across the screen under the title (the user's choice)
 .proc   menuLine
-    ldy     #MENU_LINE
+    lda     #MENU_LINE
+    ; fall through
+.endproc
+
+; A line right across the screen on row A
+.proc   screenLine
+    tay
     lda     rowLo,y
     sta     screenPtr
     lda     rowHi,y
@@ -550,8 +558,8 @@ bestText:
     rts
 .endproc
 
-; The page selRoom is on: pageFirst, its thumbnails, and < and > if there are
-; rooms before or after it
+; The page selRoom is on: pageFirst, its thumbnails, the lines above and
+; below, and < and > if there are rooms before or after it
 .proc   drawTiles
     lda     selRoom             ; pageFirst = selRoom less selRoom mod 3
 :
@@ -581,6 +589,10 @@ thumbLoop:
     cmp     #PAGE_ROOMS
     bcc     thumbLoop
 thumbsDone:
+    lda     #ROOMS_LINE_TOP     ; the lines (clearTiles clears their rows)
+    jsr     screenLine
+    lda     #ROOMS_LINE_BOTTOM
+    jsr     screenLine
     lda     #PAGE_ARROW_ROW
     sta     textRow
     lda     pageFirst           ; rooms before
@@ -601,8 +613,8 @@ thumbsDone:
     rts
 .endproc
 
-; The chosen room's number and name at the bottom, and its best time below
-; (thin)
+; The chosen room's number and name at the bottom (as in a course), and its
+; best time below (thin)
 .proc   drawInfo
     lda     #0
     sta     textCol
@@ -614,20 +626,9 @@ thumbsDone:
     inc     textRow
     lda     #LINE_MAX
     jsr     clearText
-    lda     #0
-    sta     bufPos
-    ldx     selRoom
-    inx
-    stx     num
-    lda     #0
-    sta     num+1
-    jsr     putNumber
-    lda     #' '
-    jsr     putChar
-    ldx     selRoom
+    ldx     selRoom             ; "5: MANTLE", as in a course
     lda     courseRooms,x
-    tax
-    jsr     putRoomName
+    jsr     putNumberName
     jsr     centerText
     lda     #LINE_CELL_ROW-1
     sta     textRow
