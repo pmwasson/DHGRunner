@@ -28,12 +28,17 @@
 .macpack longbranch
 
 ; Memory map
-;   0800-1FFF   Free in both banks
-;   2000-3FFF   DHGR page 1
+;   0800-0A47   Main: the room in use (loadRoom's arrays, ropes and bars)
+;   1900-19FF   Main: AUX_COPY, a buffer for what auxCopy copies from aux
+;   1A00-1FFF   Main: the best times (TIMES_DATA) and its ProDOS file buffer
+;   0800-1FFF   Aux: the level data (LEVELS: rooms, names, text)
+;   2000-3FFF   DHGR page 1 (at the start, main's holds the file as loaded)
 ;   4000-5FFF   DHGR page 2
-;   6000-BAFF   Main: program, drawing code (draw.asm) first
+;   6000-BEFF   Main: program, drawing code (draw.asm) first (startup moves
+;               it up from $2000)
 ;   6000-7FFF   Aux: drawing code at the same addresses, the rest is free
 ;   8000-BFFF   Aux: the scenery without the runner (SCENE_MAIN, SCENE_AUX)
+;   BF00-BFFF   ProDOS's global page
 
 POSE_TICKS      = 4             ; game frames (1/30 s) per animation tick
 RUN_TICKS       = 3             ; the same for running

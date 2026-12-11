@@ -97,7 +97,7 @@ done:
 ;-----------------------------------------------------------------------------
 SCENE_MAIN      = $8000
 SCENE_AUX       = $a000
-.assert __MIRROR_LOAD__ + __MIRROR_SIZE__ <= SCENE_MAIN, lderror, "MIRROR overlaps the scenery in aux"
+.assert __MIRROR_RUN__ + __MIRROR_SIZE__ <= SCENE_MAIN, lderror, "MIRROR overlaps the scenery in aux"
 
 ;-----------------------------------------------------------------------------
 ; saveBackground
