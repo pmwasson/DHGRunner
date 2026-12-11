@@ -61,6 +61,7 @@ h2{font:700 18px "Space Grotesk",sans-serif;margin:0 0 10px}
           <button data-a="rjump">Running jump</button>
           <button data-a="roll">Landing roll</button>
           <button data-a="wallrun">Wall run</button>
+          <button data-a="kick">Wall kick</button>
           <button data-a="mantle">Short-wall mantle</button>
           <button data-a="turn">Turn around</button>
           <button data-a="idle">Idle 1</button>
@@ -259,6 +260,9 @@ const anims={
   {name:"Mantle",sound:"hand",anchor:"n_hand",ax:25,ay:25,lean:25,hip_y:0,air:0,n_thigh:95,n_shin:-80,f_thigh:10,f_shin:-5,n_uarm:20,n_farm:10,f_uarm:15,f_farm:5},
   {name:"Pull up",anchor:"n_hand",ax:24,ay:25,lean:12,hip_y:0,air:0,n_thigh:20,n_shin:-35,f_thigh:5,f_shin:-25,n_uarm:-15,n_farm:155,f_uarm:-20,f_farm:150},
   {name:"Hang",anchor:"n_hand",ax:24,ay:25,lean:3,hip_y:0,air:0,n_thigh:25,n_shin:-25,f_thigh:15,f_shin:-30,n_uarm:158,n_farm:163,f_uarm:160,f_farm:166}]},
+ kick:{H:60,noGround:true,box:{x0:24,x1:40,top:4},note:"Wall kick (tic-tac): in the air, moving into a wall, a fresh press of jump plants a foot on it (knee up, leaning back, arms back) and kicks him back the other way: the push is already facing away, so facing flips when the move ends, and the running jump's Leg cycle and the fall follow. The foot stays on the wall for both frames; gravity does the rest, so the frames have no motion of their own.",frames:[
+  {name:"Plant",sound:"step",anchor:"n_foot",ax:23.5,ay:34,lean:-10,hip_y:0,air:0,n_thigh:140,n_shin:35,f_thigh:30,f_shin:-15,n_uarm:-55,n_farm:-15,f_uarm:-35,f_farm:5},
+  {name:"Push",sound:"jump",face:-1,anchor:"n_foot",ax:23.5,ay:33,lean:30,hip_y:0,air:0,n_thigh:-80,n_shin:-95,f_thigh:75,f_shin:20,n_uarm:145,n_farm:165,f_uarm:105,f_farm:140}]},
  letgo:{noGround:true,note:"Letting go of a rope or ledge: hands just open, arms still up. The arms are drawn 1.15× long, halfway back from the rope traverse's 1.3×. Goes straight into Fall; gravity does the moving.",frames:[
   {name:"Let go",free:true,arm:1.15,lean:2,hip_y:0,air:0,n_thigh:10,n_shin:-8,f_thigh:-2,f_shin:-16,n_uarm:130,n_farm:160,f_uarm:-130,f_farm:-160}]},
  fall:{noGround:true,note:"Falling, from any move: arms out and waving, knees a little bent. Loops until his feet reach a floor; gravity does the moving, so the frames have none of their own.",frames:[

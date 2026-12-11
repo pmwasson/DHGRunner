@@ -469,6 +469,7 @@ rightSide:
 check:
     bcc     next
     inc     boxHit
+    stx     boxHitIndex         ; (the wall kick)
 next:
     inx
     bne     boxLoop             ; always
@@ -890,5 +891,6 @@ prevY:          .word   0
 limitX:         .word   0               ; limitRight, limitLeft
 boxMargin:      .byte   0               ; limitBoxes
 boxHit:         .byte   0
+boxHitIndex:    .byte   0               ; the last box or wall that stopped him
 boxDist:        .word   0               ; findBox
 boxFound:       .byte   0

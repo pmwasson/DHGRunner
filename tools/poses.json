@@ -2299,6 +2299,55 @@
      "f_farm": 166
     }
    ]
+  },
+  "kick": {
+   "H": 60,
+   "noGround": true,
+   "box": {
+    "x0": 24,
+    "x1": 40,
+    "top": 4
+   },
+   "note": "Wall kick (tic-tac): in the air, moving into a wall, a fresh press of jump plants a foot on it (knee up, leaning back, arms back) and kicks him back the other way: the push is already facing away, so facing flips when the move ends, and the running jump's Leg cycle and the fall follow. The foot stays on the wall for both frames; gravity does the rest, so the frames have no motion of their own.",
+   "frames": [
+    {
+     "name": "Plant",
+     "sound": "step",
+     "anchor": "n_foot",
+     "ax": 23.5,
+     "ay": 34,
+     "lean": -10,
+     "hip_y": 0,
+     "air": 0,
+     "n_thigh": 140,
+     "n_shin": 35,
+     "f_thigh": 30,
+     "f_shin": -15,
+     "n_uarm": -55,
+     "n_farm": -15,
+     "f_uarm": -35,
+     "f_farm": 5
+    },
+    {
+     "name": "Push",
+     "sound": "jump",
+     "face": -1,
+     "anchor": "n_foot",
+     "ax": 23.5,
+     "ay": 33,
+     "lean": 30,
+     "hip_y": 0,
+     "air": 0,
+     "n_thigh": -80,
+     "n_shin": -95,
+     "f_thigh": 75,
+     "f_shin": 20,
+     "n_uarm": 145,
+     "n_farm": 165,
+     "f_uarm": 105,
+     "f_farm": 140
+    }
+   ]
   }
  }
 }

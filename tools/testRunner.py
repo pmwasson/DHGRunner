@@ -1913,6 +1913,7 @@ def test_reach(program, labels):
         assert (game.y == 149 - rows) == lands, f"standing jump to a floor {rows} rows up: on row {game.y + 1}"
     print("reach: the jumps and falls match the editor's, and he jumps onto floors 16 rows up")
     test_lache(program, labels, text, phys)
+    test_kick(program, labels, text, phys)
 
 
 def test_lache(program, labels, text, phys):
@@ -2003,6 +2004,108 @@ def test_lache(program, labels, text, phys):
     assert moves.count("lache") == 2, (second, moves)
     print(f"reach: bars caught where the editor says, the three releases on its arcs, a chain of two "
           f"(columns {bar_col} and {second}), and down passes them")
+
+
+def test_kick(program, labels, text, phys):
+    """The wall kick against the editor's KICK: its path frame by frame, the
+    foot on the wall, the press window (KICK_EARLY before touching it to
+    KICK_LATE after, and a fresh press), one kick until he lands, and the side
+    of the wall it needs."""
+    kick = re.search(r"const KICK = (\{.*?\});", text, re.S).group(1)
+    kick = json.loads(re.sub(r"(\w+):", r'"\1":', kick))
+    side = 50 * 7                                   # the wall's left side
+    room = {"name": "KICKS", "start": [200, 144, 1], "floors": [[144, 0, 79]], "walls": [[40, 144, 50, 79]]}
+
+    def run(press=None, hold=False, frames=70, take_off=322):
+        """A running jump at the wall (it hits near the top of the jump),
+        pressing jump again at frame press (or holding it all along). Each
+        frame's (move, step, x, y, wallTouch, facing, figure)."""
+        g = room_game(program, labels, room)
+        g.hold(1, run=True)
+        while g.x <= take_off:
+            g.skip(1)
+        path = []
+        for i in range(frames):
+            g.m.button0 = int(i < 2 or (hold and g.get("dropState")) or i == press)
+            body = next(g.frames(1))
+            path.append((g.move, g.get("stepIndex"), g.x, g.y, g.get("wallTouch"), g.get("facing"), body))
+        return path
+
+    dry = run()
+    contact = next(i for i, p in enumerate(dry) if p[4])
+    assert not any(p[0] == "kick" for p in dry)
+    # The window
+    kicked = [d for d in range(-6, 9) if any(p[0] == "kick" for p in run(contact + d))]
+    assert kicked == list(range(-4, 7)), f"kicks from presses at {kicked}, not 4 game frames before touching the wall to 6 after"
+    assert not any(p[0] == "kick" for p in run(hold=True)), "a press held from the jump kicked"
+
+    # The path: Plant with the foot on the wall, the Push step's motion, then the flight
+    path = run(contact + 1)
+    x0, y0 = path[contact][2:4]
+    k = next(i for i, p in enumerate(path) if p[0] == "kick")
+    plant = path[k + 1][6]                          # (the page shown lags a game frame)
+    assert path[k + 1][:2] == ("kick", 0) and max(x for x, y in plant) == side - 1, \
+        f"the Plant's foot isn't on the wall: {max(x for x, y in plant)}, the side is {side}"
+    p = next(i for i, q in enumerate(path) if q[:2] == ("kick", 1))
+    assert (path[p][2] - x0, path[p][3] - y0) == (-(kick["back"] + kick["pushX"] / 16), kick["pushY"] / 16), (path[p], x0, y0)
+    air = [q for q in path[p:] if q[0] in ("kick", "rjump", "fall")]
+    got = [(b[2] - a[2], b[3] - a[3]) for a, b in zip(air, air[1:])]
+    v, want = -kick["up"], []
+    for _ in got:
+        if v < phys["maxFall"]:
+            v += phys["gravity"]
+        want.append((-kick["away"] / 16, v / 16))
+    assert got == want, f"the kick: {got[:4]}... in the game, {want[:4]}... in the editor"
+    assert path[p + kick["quiet"]][5] == 0xFF, "not facing away after the Push"
+    rise = y0 + kick["pushY"] / 16 - min(q[3] for q in path[p:])
+
+    def flying(rm, x, row, speed, up):
+        """In the air at x (feet on row), going right at speed and up at up."""
+        g = room_game(program, labels, rm)
+        g.skip(4)
+        m = g.m
+        m.set_word(labels["runnerX"], x * 16)
+        m.set_word(labels["runnerY"], (row - 1) * 16)
+        for name, value in (("airSpeed", speed), ("fallSpeed", -up & 255), ("dropState", 0x80), ("facing", 0)):
+            m.main[labels[name]] = value
+        return g
+
+    # One kick: between two walls, the second can't be kicked off
+    shaft = dict(room, start=[320, 144, 1], walls=[[40, 144, 38, 43], [40, 144, 50, 79]])
+    g = flying(shaft, 336, 120, 32, 16)
+    touched = []
+    for i in range(80):
+        g.m.button0 = int(g.get("wallTouch") > 0 and not g.m.button0)
+        g.skip(1)
+        touched.append((g.move, g.x, g.get("wallTouch"), g.get("kickUsed")))
+    moves = [q[0] for i, q in enumerate(touched) if i == 0 or touched[i - 1][0] != q[0]]
+    assert moves.count("kick") == 1 and min(q[1] for q in touched) < 44 * 7 + 5, moves
+    assert g.get("dropState") == 0 and g.get("kickUsed") == 0, "he can't kick again after landing"
+
+    # A rope (and so on) gives the kick back: up beside one after kicking
+    roped = dict(room, ropes=[[44, 60, 140]])
+    g = flying(roped, 300, 120, 0, 0)
+    g.m.main[labels["kickUsed"]] = 0x80
+    g.hold(0, up=1)
+    for _ in range(60):
+        g.skip(1)
+        if g.move == "ropeup":
+            break
+    g.skip(1)
+    assert g.move == "ropeup" and g.get("kickUsed") == 0, "catching a rope doesn't give the kick back"
+    g.hold(0)
+
+    # The side: at least KICK_SIDE rows of it above his feet
+    low = dict(room, walls=[[130, 144, 50, 79]])
+    for below, ok in ((5, False), (8, True)):
+        g = flying(low, 340, 130 + below, 32, 0)
+        seen = 0
+        for _ in range(4):
+            g.skip(1)
+            seen |= g.get("wallTouch")
+        assert bool(seen) == ok, f"feet {below} rows below the top: {'no ' if ok else ''}kick"
+    print(f"reach: the wall kick on the editor's path (rising {rise:.1f} rows), its press window, one kick "
+          f"(until he lands or catches something), and the side it needs")
 
 
 def test_title(program, labels, png):
@@ -2635,21 +2738,6 @@ def tutorial_runs():
         p.go(1, p.on(79), jump=True)                    # leap to the floor
         p.exit(1)
 
-    @run("LOWER")
-    def _(p):
-        g = p.game
-        p.go(1, lambda: g.move == "climb", up=1)
-        p.go(0, p.on(110), up=1)
-        p.go(1, lambda: g.move == "stand" and g.x > 200, run=False)     # the walk stops at the edge
-        p.go(-1, lambda: g.move == "pivot", run=False)
-        p.go(0, lambda: g.move == "stand")
-        p.go(0, lambda: g.move == "lower", up=-1)
-        p.go(0, lambda: g.move == "climb" and g.get("stepIndex") == 2, up=-1)    # hanging
-        p.wait(2)
-        p.go(0, lambda: g.move in ("letgo", "fall"), up=-1)
-        p.go(0, p.on(144))
-        p.exit(1)
-
     @run("ROLL")
     def _(p):
         g = p.game
@@ -2657,6 +2745,15 @@ def tutorial_runs():
         p.go(1, lambda: g.move == "roll", up=-1)
         p.go(1, lambda: g.move == "run")
         p.exit(1)
+
+    @run("WALL KICK")
+    def _(p):
+        g = p.game
+        p.go(1, lambda: g.x > 350)
+        p.go(1, lambda: g.get("wallTouch") > 0, jump=True)          # a running jump into the wall
+        p.go(0, lambda: g.move == "kick", jump=True)                # and kick off it
+        p.go(0, p.on(123))
+        p.exit(-1)
 
     @run("LACHE")
     def _(p):
@@ -2701,7 +2798,8 @@ def course_routes():
     """The standard and expert rooms' routes: name -> {route: script(player)}.
     Each is the fastest found by trying the choices along it (where to take
     off, which way onto a floor) and keeping the quickest that still lets the
-    rest of the route work. The first is the room's reference."""
+    rest of the route work. The first is the room's reference. Rooms whose
+    note starts with DRAFT (the user is still editing them) aren't run."""
     routes = {}
 
     def route(room, name):
@@ -2721,39 +2819,7 @@ def course_routes():
         p.go(d, lambda: g.x > x if d > 0 else g.x < x)
         p.go(d, p.on(row), jump=True)
 
-    def boxes_start(p):
-        """Over the box, up the steps, and back left over both boxes."""
-        vault(p, 1, 124)
-        jump_on(p, 1, 306, 159)
-        jump_on(p, 1, 380, 151)
-        jump_on(p, 1, 400, 138)                         # a running jump, up through it
-        vault(p, -1, 412)
-        vault(p, -1, 272)
-
-    def boxes_end(p):
-        vault(p, 1, 144)
-        vault(p, 1, 288)
-        p.exit(1)
-
-    @route("BOXES", "jump up")
-    def _(p):
-        g = p.game
-        boxes_start(p)
-        jump_on(p, -1, 150, 124)
-        p.go(0, lambda: g.move == "stop")
-        p.go(0, p.on(110), jump=True)                   # pressed while he stops: as soon as he can
-        boxes_end(p)
-
-    @route("BOXES", "rope")
-    def _(p):
-        g = p.game
-        boxes_start(p)
-        p.go(-1, lambda: g.x < 78)
-        p.go(-1, lambda: g.move == "ropeup", up=1, jump=True)
-        p.go(0, lambda: g.y < 112, up=1)
-        p.go(1, p.on(110), jump=True)                   # leap to the top floor
-        boxes_end(p)
-
+    # (BOXES had two routes until the user went on editing it: see git history)
     return routes
 
 
@@ -2762,8 +2828,10 @@ def test_standard(program, labels):
     (the first is the room's reference time)."""
     names = [room["name"] for room in ROOMS]
     rooms = [room for room in ROOMS if room.get("course") in ("standard", "expert")]
+    drafts = [room["name"].lower() for room in rooms if room.get("note", "").startswith("DRAFT")]
+    rooms = [room for room in rooms if room["name"].lower() not in drafts]
     routes = course_routes()
-    assert set(routes) <= {room["name"] for room in rooms}, "a route for a room that isn't in standard or expert"
+    assert set(routes) <= {room["name"] for room in rooms} | {d.upper() for d in drafts}, "a route for a room that isn't in standard or expert"
     times = []
     for room in rooms:
         if room["name"] not in routes:
@@ -2776,7 +2844,9 @@ def test_standard(program, labels):
             got.append(f"{name} {p.frames / 30:.2f}")
         times.append(f"{room['name'].lower()} ({', '.join(got)})")
     missing = [room["name"].lower() for room in rooms if room["name"] not in routes]
-    print("standard: " + "; ".join(times) + " s" + (f" (no route yet: {', '.join(missing)})" if missing else ""))
+    print("standard: " + ("; ".join(times) + " s" if times else "no routes yet")
+          + (f"; no route: {', '.join(missing)}" if missing else "")
+          + (f"; drafts, not run: {', '.join(drafts)}" if drafts else ""))
 
 
 def test_tutorial(program, labels):

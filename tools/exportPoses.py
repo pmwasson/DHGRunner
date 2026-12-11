@@ -63,6 +63,7 @@ TITLES = {
     "idle": "IDLE 1", "idle2": "IDLE 2", "ropeup": "ROPE CLIMB", "walk": "CAREFUL WALK",
     "climb": "LEDGE GRAB AND CLIMB", "letgo": "LET GO", "fall": "FALL", "land": "LAND",
     "stand": "STAND", "stop": "STOP", "pivot": "PIVOT", "rland": "RUNNING LAND", "cheer": "CHEER", "lache": "LACHE", "lower": "LOWER TO HANG",
+    "kick": "WALL KICK",
 }
 TITLE_CELLS = 20
 
@@ -264,6 +265,10 @@ def main():
     print(f"\nMOVE_COUNT = {len(moves)}")
     for i, name in enumerate(moves):
         print(f"MOVE_{name.upper():8s}= {i}")
+    # The wall kick's Plant: how far forward his foot is from his hips (pixels), so
+    # the game can put it on the wall
+    foot_x = bake(moves["kick"], moves["kick"]["frames"][0])[2]["n_foot"][0]
+    print(f"KICK_FOOT_X = {foot_x}             ; pixels: the Plant's foot from his hips")
     assert set(TITLES) == set(moves), set(TITLES) ^ set(moves)
     for title in TITLES.values():
         assert len(title) <= TITLE_CELLS and set(title) <= set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 .:!?"), title

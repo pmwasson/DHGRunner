@@ -316,12 +316,17 @@ back:
 :
     bit     dropState
     bpl     :+
+    lda     moveIndex
+    cmp     #MOVE_KICK          ; kicking off a wall: nothing to catch yet
+    beq     keep
     jsr     tryBar
     bcs     keep
     lda     #GRAB_AIR
     jsr     tryGrab
     bcs     keep
-    jmp     tryLedge            ; tail call: nothing else to do in the air
+    jsr     tryLedge
+    bcs     keep
+    jmp     tryKick             ; tail call: nothing else to do in the air
 :
     ldy     #STEP_HOLD
     lda     (stepPtr),y
@@ -781,6 +786,8 @@ no:
 ; X = the move that just finished its last step: choose the next one
 ;-----------------------------------------------------------------------------
 .proc   moveEnded
+    cpx     #MOVE_KICK          ; the Push is over (kick.asm)
+    jeq     kicked
     bit     dropState
     bmi     falling
     cpx     #MOVE_LACHE         ; swung back with no press

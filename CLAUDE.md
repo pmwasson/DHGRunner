@@ -13,7 +13,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 - `tools/levels.json` is the source of truth for rooms (the viewer's and the test room so far), and `tools/exportLevels.py`
   checks them and writes `build/levelData.asm` (see Level format).
 - `tools/poses.json` is the source of truth for animation: bone lengths and every frame's joint angles
-  and placement for all 25 moves (128 frames).
+  and placement for all 26 moves (130 frames).
 - `tools/skeleton.py` is reference forward kinematics in Python. It reads `poses.json` and gives joint
   positions, matching the preview exactly (checked to 1e-14 on every frame). Start the exporter from it.
 - `tools/preview.html` is the interactive preview (open in a browser): plays every move in DHR mono at
@@ -22,7 +22,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   or regenerate `poses.json` from it.
 - `tools/exportPoses.py` writes `build/poseData.asm`: the shared poses and each move's steps.
 - `tools/testRunner.py` assembles the game and tests it in a simulated IIe (`tools/sim6502.py`): drawing against a
-  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), reach (the jumps and the lache against the editor's model), the title screen (its demo twice), the menus (every screen pixel for pixel, a course, practice), saving (the best times file and the tick), the tutorial (a scripted run through each room, a way back up after a miss, its text), and standard (each standard or
+  reference, cycle counts, the font, every move, scripted play, the room (with random play, walls, ledges and the mantle), the course (a scripted run through it), reach (the jumps, the lache and the wall kick against the editor's model), the title screen (its demo twice), the menus (every screen pixel for pixel, a course, practice), saving (the best times file and the tick), the tutorial (a scripted run through each room, a way back up after a miss, its text), and standard (each standard or
   expert room's routes, `course_routes`: the first is its reference time). Every test also fails if a game frame runs
   over (`checkFrameTime`). No disk image or emulator needed.
   The whole run takes about 9 minutes (room about 3.5, title about 1.5, draw, viewer, play and menu under a minute each). The simulator runs about 5 times
@@ -39,6 +39,7 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
 - `src/rope.asm` is hanging ropes: grabbing, climbing, sliding and leaping off.
 - `src/ledge.asm` is ledges (the top corners of walls): grabbing, hanging, letting go, climbing up, and the wall run.
 - `src/bar.asm` is bars (the lache): drawing them, catching one, the swing and the three releases.
+- `src/kick.asm` is the wall kick: noticing a wall that stopped him, the press, the Plant and the launch.
 - `src/course.asm` is the course: the start plate, the timer bar and the exit.
 - `src/title.asm` is the title screen and its demo (see Title screen).
 - `src/menu.asm` is the screens that don't move: the menu, the room selection (thumbnails), a course's results, the controls.
@@ -74,8 +75,8 @@ first drawing test (the run cycle, page flipped) are done; see "Next steps".
   names and fingerprints are in main. `auxCopy` (in `MIRROR`, so it can switch RAMRD on and carry on in the aux copy)
   reads it 256 bytes at a time.
 - $2000-$5FFF DHGR pages 1 and 2 (both banks). At the start, main's holds the file as ProDOS loaded it.
-- $6000-$BEFF main: the program, starting with the `MIRROR` segment (`draw.asm`). It's about 20,500 bytes (to $B030 or
-  so), so about 3.7K is left. ProDOS's global page is at $BF00.
+- $6000-$BEFF main: the program, starting with the `MIRROR` segment (`draw.asm`). It's about 21,100 bytes (to $B28A or
+  so), so about 3.1K is left. ProDOS's global page is at $BF00.
 - Aux: `copyToAux` copies `MIRROR` to the same addresses, $6000 up. It must end below $8000 (the linker checks).
   $8000-$BFFF is a clean copy of the scenery: main's half of the screen, then aux's. The rest is free.
 - Zero page is shared by both banks (ALTZP is never touched), so it carries all data between the two copies.
@@ -119,7 +120,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 - `dx`: sideways offset for one-shot moves that cross an obstacle.
 - `hold`: how many ticks to show the frame (2 or 3 on crouches, hangs, apexes).
 
-## Moves (25 animations, 128 frames, 78 different poses)
+## Moves (26 animations, 130 frames, 80 different poses)
 
 | Key | Move | Frames | Notes |
 |---|---|---|---|
@@ -147,6 +148,7 @@ Units are screen rows. torso 8, neck 2, head radius 2, upper arm 4, forearm 4, t
 | rland | Running land | 1 | Running jump's Land, then straight into the run's Down with the front foot staying put |
 | lache | Lache | 6 | Caught on a bar, one swing through: Catch, Under, Sweep, Top, then Under and Swing back with no press (see Lache). Arms 1.3 times long |
 | lower | Lower to hang | 5 | The ledge climb backward (Stand, Crouch, Mantle, Pull up, Hang), with his back to the drop: all the climb's poses |
+| kick | Wall kick | 2 | Plant (foot on the wall, 1 tick, holding still) and Push (facing the other way, launching), then the running jump's leg cycle (see Wall kick) |
 | cheer | Cheer | 10 | At the exit, front-on: elbows out, fists pumped up over his head and down 3 times (the user's idea), bouncing; starts and ends on Idle 1's Stand |
 
 All frames were checked: no limb goes into a wall or box, below the ground (outside a pit), or off screen.
@@ -179,7 +181,7 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 - Facing left (`facing` = $FF): `prepareFrame` negates each x offset with an EOR, and the + 1 goes into `anchorMod` once.
   `animate` subtracts dx instead of adding it. The turnaround's last frames are already stored facing the other way,
   so `facing` flips when the move **ends**, not partway through.
-- Total: 78 poses and 128 steps, about 2.8K. The two dropped moves, kept for the viewer, use 9 poses no other move
+- Total: 80 poses and 130 steps, about 2.8K. The two dropped moves, kept for the viewer, use 9 poses no other move
   does (rope traverse 5, slide 4): leaving them out of the game is the first way to make room if poses run short. At most 85 poses (`findPose` multiplies by 27 with a byte for pose * 3).
 - The exporter writes finished endpoints (no baking at level start: one character only).
 - The root (anchor) is x at the hip, y on the floor. Pinned poses and poses in the air (`free: true`, or `air` in a one-shot
@@ -220,7 +222,7 @@ The user is fine with the slightly stiff, retro feel of the motion and may revis
 
 - **Built:** left/right runs, with **button 1 held = careful walk** (the user tried it the other way round and changed it:
   he mostly runs, and run + jump should be easy). Also closed-apple, and the arrow keys work without a joystick. Running the other way triggers the turnaround; from a walk or stand it's the pivot.
-- Button 0 (or open-apple): jump. **Built:** standing or walking = standing jump, running = running jump, box ahead = kong vault, low wall ahead = mantle, tall wall ahead (running) = wall run.
+- Button 0 (or open-apple): jump. **Built:** standing or walking = standing jump, running = running jump, box ahead = kong vault, low wall ahead = mantle, tall wall ahead (running) = wall run, in the air against a wall's side = wall kick.
 - Up/down (joystick or arrow keys): **built** for hanging ropes, ledges and the mantle, see Ropes and Ledges. Still to come:
 - Down: drop from a ledge or rope; held on landing = roll. **No slide** (the user dropped it: no overhangs, and fewer jobs for down).
 - Let go: **built**, a run brakes first. After about 3 s he goes to Idle 1 or 2 at random, with a random pause first.
@@ -346,7 +348,7 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   no climbing. **Frames drawn and approved** (the user: "keep it as is"): Catch (hand sound), Under (early release),
   Sweep (on time), Top (late, hold 2), then for no press
   Under and Swing back. Each is one swing angle: hands pinned to the bar, body along the angle, arms 20 degrees in front
-  of it and drawn 1.3 times long (as on the rope traverse) so they show clear of the head. 6 new poses (78 of 85).
+  of it and drawn 1.3 times long (as on the rope traverse) so they show clear of the head. 6 new poses (78 of 85 then).
 - **Catching** (`tryBar`, first in the air, before ropes and ledges): when his hips are within `LBAR_REACH` (8 pixels)
   across and `LBAR_NEAR` (3 rows) up or down of where Catch puts them (`CATCH_X` 21 pixels behind the bar's middle pixel,
   `CATCH_Y` 25 rows below), or went past that height since the last game frame (like ledges), he snaps there at Catch.
@@ -385,6 +387,31 @@ edges wobble: use wide bands and some hysteresis. The timers run up to about 3 m
   held 2 ticks (doubling the window, but slowing the swing).
 - **Not yet:** a room with bars (the test room has none, so the other tests are unchanged).
 - **Tutorial:** the LACHE room (see Tutorial).
+
+## Wall kick (built: the user's choices)
+
+- A tic-tac: in the air, moving into a wall's side (so it stops him), a **fresh press** of jump (from 4 game frames
+  before touching it to 6 after) plants a foot and kicks him back the other way. The side must reach at least 8 rows
+  above his feet, with its base at or below them (so not boxes, and low walls stay for the mantle or landing). Up held
+  still grabs a ledge his hands reach.
+- **Plant** (new pose, 1 tick, 4 game frames, holding still; sound step), then **Push** (new pose; facing flips; sound
+  jump) at **36 up, 32 away** (1/16 rows and pixels a game frame): he rises 9 rows (a standing jump is 16.5) and is back
+  at his starting height 34 pixels out, never faster than the run. Then the running jump's leg cycle and the normal
+  fall, with its landings and catches.
+- **Single kicks, no shafts:** no second kick until he lands or catches a rope, ledge or bar. With no air steering he
+  can't come back to the same wall anyway; this stops climbing between two facing walls.
+- Uses: a quick way up and back the way he came, a running jump into a wall then a kick reaching about 25 rows up.
+- **As built** (`kick.asm`): when `limitBoxes` stops him in the fall (`boxHitIndex`), `noteWall` starts `wallTouch`
+  (`KICK_LATE` game frames) if the side is tall enough; `tryKick`, last in the air after the bar, rope and ledge
+  catches, kicks if a fresh press is in the jump buffer no older than `KICK_EARLY`. He goes back `KICK_BACK` (10 pixels)
+  so the Plant's foot touches the wall's side, `moveKick` launches him at Push (`airSpeed` is signed now: negative is
+  backward), and `kicked` flips `facing` and joins the running jump's leg cycle. No catches during the kick's 2 steps.
+  `kickUsed` is cleared whenever he is on something, a floor, rope, ledge or bar (`kickReset`, first in `animate`).
+- **Editor:** `KICK` in `editor.html` (speeds, side, the step back and the Push step's motion); a selected wall's reach
+  shows the highest kick off each side (light green). `testRunner.py reach` checks the path frame by frame, the foot on
+  the wall, the window (4 before to 6 after; a press held from the jump doesn't count), one kick between two walls,
+  and the side needed (8 rows).
+- **Tutorial:** the WALL KICK room (replacing LOWER, the user's choice).
 
 ## Falling (decided)
 
@@ -542,7 +569,9 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 
 - **12 rooms** (the most a course holds), one or two new ideas each, in this order: RUN (and the plate and exit), JUMP,
   JUMP UP (a standing jump up through a floor), VAULT, MANTLE, CLIMB, WALL RUN, ROPES (grab, climb, leap; not "ROPE":
-  `ROOM_ROPE` is taken), LOWER (walk, which stops at edges, then lower into the hang), ROLL, LACHE, FINAL (everything).
+  `ROOM_ROPE` is taken), ROLL, WALL KICK (a running jump into a wall too tall to climb, then kick back up onto a floor 21
+  rows up; it replaced LOWER, the user's choice, so lowering and walking aren't taught, and comes after ROLL as it's
+  harder: from too far away he hits the wall too low, so the text says to jump close), LACHE, FINAL (everything).
   Claude drafted them (the user's choice) and the user refines them in the editor.
 - **No dying, no pits** (the user dropped restarting pits): each room's goal is to reach a new floor, and **no room may
   have a way to get stuck** (the user's rule), so the text never mentions Space. A miss lands lower, with a way back up
@@ -569,18 +598,23 @@ positions (walls, boxes, ropes, a pit) to tune the feel before choosing a struct
 - **Routes** (`course_routes` in `testRunner.py`, the `standard` test): each room's ways through, scripted, with their
   details (take-off points, which way onto a floor) found by trying each choice and keeping the fastest that still lets
   the rest of the route work (a running jump that lands but leaves him running off the edge doesn't count). The user
-  gives the route in the room's note when it isn't obvious. BOXES (the user's): right, up, left, up (jumps or the rope),
-  right: jumps 19.80 s, rope 20.93 s (the user is glad they're close).
+  gives the route in the room's note when it isn't obvious. **A room whose note starts with DRAFT has no route testing**
+  (the user's choice, so rooms can be edited freely; the exporter's checks still apply): the user takes it off when the
+  room is done, and then it gets its routes. BOXES (a draft) first had two, right, up, left, up by jumps or the rope,
+  right: jumps 19.80 s, rope 20.93 s (the user was glad they were close); they're in git history.
 - **Tutorial:** built (see Tutorial).
 - **Timers:** each room has a reference time; the limit is that plus plenty of margin for standard and less for expert
-  (a factor per course, to tune). A scripted run of each room in `testRunner.py`, like `course` (15.1 s now), can measure
+  (a factor per course, to tune). **Rooms aim for a reference of at most 60 s** (the user's target), so standard's
+  factor of about 1.5 gives at most 90 s, under the 99 s a room's time can show (the results and the room selection
+  have 2 cells of seconds). A room that needs more should be split in two. A scripted run of each room in `testRunner.py`, like `course` (15.1 s now), can measure
   the reference and check the room can be finished in time.
 - **Best times:** built (see Best times): saved on disk, and a tick on the time bar.
 - **Main menu and room selection:** built (see Menus and courses).
 - **Level editor (decided):** a browser page like `preview.html`, for making the game's rooms (development only, not for
   players to make their own). It writes the level data, and the tests read the same file.
   **Started:** `tools/editor.html`. The room is drawn as the game draws it (DHR mono at the true pixel shape) with a
-  column grid. Tools: select (drag to move, drag an end to stretch, arrows nudge), floor, box, wall, rope, plate, exit,
+  column grid. Tools: select (drag to move, drag an end to stretch, arrows nudge; in a row field up and down move it up and down
+  on the screen, the user's choice, so row fields have no spinner), floor, box, wall, rope, plate, exit,
   start; boxes, plates, exits and the start snap to the floor line under them. Rooms: new, copy, reorder within a course,
   delete, name, course, time, note, facing, and which room the game plays. It runs `exportLevels.py`'s checks live (kept
   the same by hand: the exporter has the last word) and says how he gets over each box or wall (vault, mantle, ledge,

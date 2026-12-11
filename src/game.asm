@@ -651,6 +651,10 @@ quitParams:
 ; turnaround ends facing the way it wasn't, so it flips facing when it's done
 ;-----------------------------------------------------------------------------
 .proc   animate
+    bit     dropState           ; on something (a floor, rope, ledge or bar):
+    bmi     :+
+    jsr     kickReset           ; he can kick again
+:
     bit     playing
     bpl     :+
     jsr     chooseMove
@@ -669,6 +673,7 @@ notHanging:
 notSwinging:
     jsr     moveVault
     jsr     moveWallRun
+    jsr     moveKick
 :
     bit     dropState
     bpl     onFloor
@@ -750,6 +755,8 @@ moveY:
     cmp     #MOVE_LOWER         ; and down it
     beq     moveDown
     cmp     #MOVE_LACHE         ; and round the bar
+    beq     moveDown
+    cmp     #MOVE_KICK          ; and onto the wall
     beq     moveDown
     jsr     checkSides
     jsr     checkEdges
@@ -968,24 +975,25 @@ done:
     sta     prevX
     lda     runnerX+1
     sta     prevX+1
-    lda     airSpeed
+    lda     airSpeed            ; (signed: backward during the wall kick's Push)
     beq     moveY
     bit     facing
-    bmi     left
+    bpl     :+
+    eor     #$ff                ; facing left: the other way
+    clc
+    adc     #1
+:
+    ldx     #0                  ; sign extend
+    cmp     #$80
+    bcc     :+
+    dex
+:
     clc
     adc     runnerX
     sta     runnerX
-    bcc     sides
-    inc     runnerX+1
-    bne     sides               ; always
-left:
-    lda     runnerX
-    sec
-    sbc     airSpeed
-    sta     runnerX
-    bcs     sides
-    dec     runnerX+1
-sides:
+    txa
+    adc     runnerX+1
+    sta     runnerX+1
     jsr     checkSides
 
 moveY:
@@ -1019,6 +1027,8 @@ fastest:
     lda     #0
     jsr     limitBoxes
     beq     :+
+    ldx     boxHitIndex
+    jsr     noteWall            ; it might be kicked off (kick.asm)
     lda     #0                  ; ran into the side of a box: straight down
     sta     airSpeed
 :
@@ -1535,6 +1545,7 @@ rowHi:
 .include "rope.asm"
 .include "ledge.asm"
 .include "bar.asm"
+.include "kick.asm"
 .include "title.asm"
 .include "course.asm"
 .include "font.asm"

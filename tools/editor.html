@@ -27,6 +27,9 @@ button.on{background:var(--green);color:#000;border-color:var(--green)}
 button:disabled{opacity:.4;cursor:default}
 input,select{min-height:32px;padding:0 8px;font-weight:400;width:100%}
 input[type=number]{width:72px}
+/* Row fields: up and down move it up and down on the screen (rows count down), so no spinner */
+input.rowNum{-moz-appearance:textfield;appearance:textfield}
+input.rowNum::-webkit-inner-spin-button,input.rowNum::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .tools button{flex:1 1 auto}
 .rooms{list-style:none;margin:0;padding:0}
@@ -126,6 +129,11 @@ const LACHE = {catchX: 21, catchY: 25, reach: 8, near: 3, minRow: 34,
   release: [{name: "Early", x: -8, y: 28, up: 16, fwd: 56}, {name: "On time", x: 16, y: 27, up: 40, fwd: 64},
             {name: "Late", x: 36, y: 18, up: 56, fwd: 24}]};
 const MAX_BARS = 8;
+// The wall kick (kick.asm): speeds up and away (1/16 rows and pixels a game frame), how much of the
+// side has to be above his feet (rows), how far back from where the wall stopped him his hips go with
+// the Plant's foot on it (pixels), the Push step's own motion away and up (1/16 pixels and rows), and
+// the game frames of the Push (no catches). testRunner.py reach checks these against the game.
+const KICK = {up: 36, away: 32, side: 8, back: 10, pushX: 134, pushY: -19, quiet: 4};
 // The highest floor a jump lands on: 16 rows up (the top of the jump is 16 1/2)
 const JUMP_ROWS = (() => { let v = -PHYS.jumpSpeed, y = 0, top = 0; while (v < 0) { v += PHYS.gravity; y += v; top = Math.min(top, y); } return Math.floor(-top / 16); })();
 
@@ -323,7 +331,7 @@ function drawMarks(r) {
   if (hover && tool === "select" && !drag) { const h = hit(r, hover); if (h && !same(h, sel)) { const b = bounds(r, h); mrect(b[0], b[1], b[2], b[3], "rgba(255,255,255,.35)"); } }
 }
 
-const JUMP_COLOR = "#ff8a3c", RUNOFF_COLOR = "#5ec8ff", UP_COLOR = "#ffd23c";
+const JUMP_COLOR = "#ff8a3c", RUNOFF_COLOR = "#5ec8ff", UP_COLOR = "#ffd23c", KICK_COLOR = "#c0ff5e";
 function drawReach(r, info) {
   if (!info) return;
   const me = info.me;
@@ -332,6 +340,7 @@ function drawReach(r, info) {
   marks.fillRect(Math.max(0, me.left) * SX, (me.row - JUMP_ROWS) * SY, (Math.min(560, me.right) - Math.max(0, me.left)) * SX, JUMP_ROWS * SY);
   for (const t of info.up) { const b = bounds(r, t); mrect(b[0], b[1], b[2], b[3], UP_COLOR); }
   for (const a of info.arcs) drawArc(r, a, a.jump ? JUMP_COLOR : RUNOFF_COLOR);
+  for (const a of info.kicks) drawArc(r, a, KICK_COLOR);
 }
 
 // One arc's path, and what it lands on or catches, outlined (dim: the other way)
@@ -430,7 +439,7 @@ function flight(r, x, row, dir, speed) {
 // frame, but not bar skip (the one just let go of). The path of his hips along
 // his feet's row, and what he lands on (land) or catches (bar, an index):
 // neither if he falls off the screen
-function flightFrom(r, X, Y, dir, v, forward, skip) {
+function flightFrom(r, X, Y, dir, v, forward, skip, quiet = 0) {
   const surf = surfacesOf(r), pts = [], bars = r.bars || [];
   for (let n = 0; n < 200; n++) {
     const prevX = X;
@@ -454,7 +463,7 @@ function flightFrom(r, X, Y, dir, v, forward, skip) {
     pts.push([X / 16, Y / 16]);
     // The next game frame starts by trying to catch a bar
     const bar = bars.findIndex(([row, col], i) => {
-      if (i === skip) return false;
+      if (i === skip || n < quiet) return false;
       const hx = ((col * 7 + 3) - dir * LACHE.catchX) * 16, hy = (row + LACHE.catchY) * 16;
       if (Math.abs(X - hx) >= LACHE.reach * 16) return false;
       return Math.abs(Y - hy) < LACHE.near * 16 || (prevY - hy < 0) !== (Y - hy < 0);
@@ -463,6 +472,23 @@ function flightFrom(r, X, Y, dir, v, forward, skip) {
     if (Y / 16 >= ROWS) break;
   }
   return {pts, land: null};
+}
+
+// A wall kick: from where the wall stopped him (X, Y in 1/16 pixels and rows),
+// kicking off it going dir. The Plant puts his foot on the wall, the Push
+// step's motion takes him away and up, and then he flies
+function kickFrom(r, X, Y, dir) {
+  X += dir * (KICK.back * 16 + KICK.pushX);
+  Y += KICK.pushY;
+  return flightFrom(r, X, Y, dir, -KICK.up, KICK.away, -1, KICK.quiet);
+}
+
+// The highest kicks off wall i, from each side (his feet KICK.side rows below its top)
+function kicks(r, i) {
+  const w = r.walls[i], me = surfacesOf(r).find(t => t.kind === "walls" && t.i === i);
+  if (w[1] - w[0] < KICK.side) return [];
+  const Y = (w[0] - 1 + KICK.side) * 16;
+  return [{dir: -1, ...kickFrom(r, me.left * 16, Y, -1)}, {dir: 1, ...kickFrom(r, me.right * 16 - 1, Y, 1)}];
 }
 
 // The three releases from bar i, swinging dir
@@ -483,6 +509,7 @@ function reachFrom(r, s) {
         out.arcs.push({dir, jump: speed > 0, ...flight(r, x, me.row, dir, speed)});
   // Straight up: floors up to JUMP_ROWS higher, over the same stretch
   out.up = surf.filter(t => t !== me && t.row < me.row && t.row >= me.row - JUMP_ROWS && t.left < me.right && t.right > me.left);
+  out.kicks = s.kind === "walls" ? kicks(r, s.i) : [];
   return out;
 }
 
@@ -672,6 +699,7 @@ function renderRoomProps() {
   el.insertAdjacentHTML("beforeend", '<p class="note">The game starts in the room set to play (until there are menus): save, then run build.bat.</p>');
 }
 
+const ROW_PARTS = ["row", "row it stands on", "top", "base", "bottom"];
 const PARTS = {floors: ["row", "first", "last"], boxes: ["row it stands on", "first", "last"], walls: ["top", "base", "first", "last"],
                ropes: ["column", "top", "bottom"], bars: ["row", "column"], plate: ["row", "column"], exit: ["row", "column"], start: ["x", "row"]};
 function renderSelProps() {
@@ -683,6 +711,19 @@ function renderSelProps() {
   PARTS[sel.kind].forEach((name, k) => {
     const l = document.createElement("label"); l.textContent = name;
     const inp = document.createElement("input"); inp.type = "number"; inp.value = it[k];
+    if (ROW_PARTS.includes(name)) {
+      // Rows count down the screen: up makes the number smaller (shift: 8 rows)
+      inp.className = "rowNum";
+      inp.onkeydown = e => {
+        const d = {ArrowUp: -1, ArrowDown: 1}[e.key];
+        if (!d) return;
+        e.preventDefault();
+        inp.value = Number(inp.value) + d * (e.shiftKey ? 8 : 1);
+        inp.onchange();
+        const again = $("selProps").querySelectorAll(".nums input")[k];     // (render made new fields)
+        if (again) { again.focus(); again.select(); }
+      };
+    }
     inp.onchange = () => {
       changed(); it[k] = Number(inp.value);
       if (sel.kind === "boxes" && k === 1) it[2] = it[1] + 1;
@@ -715,6 +756,8 @@ function renderSelProps() {
     for (const a of info.arcs)
       lines.push(`<span style="color:${a.jump ? JUMP_COLOR : RUNOFF_COLOR}">${a.jump ? "Running jump" : "Running off"} the ${ends[a.dir]} end:</span> ${describeArc(r, a)}`);
     lines.push(`<span style="color:${UP_COLOR}">Straight up (${JUMP_ROWS} rows):</span> ${info.up.length ? info.up.map(describe).join(", ") : "nothing"}`);
+    for (const a of info.kicks)
+      lines.push(`<span style="color:${KICK_COLOR}">Kicking off the ${a.dir < 0 ? "left" : "right"} side (from as high as it can):</span> ${describeArc(r, a)}`);
     el.insertAdjacentHTML("beforeend", `<p class="note">${lines.join("<br>")}</p>` + (reach ? "" : '<p class="note">Reach (<kbd>J</kbd>) draws these.</p>') +
       '<p class="note">Arcs start with his hips at the very end. A jump pressed a moment after running off (allowed for 4 frames) goes about 8 pixels further and 1&frac12; rows lower.</p>');
   }
