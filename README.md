@@ -11,7 +11,10 @@ pixel position without pre-shifted copies. He runs at a steady 30 frames a secon
 
 ## Playing
 
-Boot `disk/dhgrunner.dsk` on an Apple IIe (enhanced), IIc or IIgs, or in an emulator such as AppleWin. ProDOS starts
+**[Play it in your browser](https://apple2ts.com/?theme=minimal&#https://github.com/pmwasson/DHGRunner/raw/refs/heads/main/disk/dhgrunner.dsk)**
+with the Apple2TS emulator: no download needed. It's the latest development build, so the menu also has the test course.
+
+Or boot `disk/dhgrunner.dsk` on an Apple IIe (enhanced), IIc or IIgs, or in an emulator such as AppleWin. ProDOS starts
 `RUNNER.SYSTEM`, the game.
 
 It opens on the title screen, where he waits in the box under the name and, given time, shows off a few moves on his
